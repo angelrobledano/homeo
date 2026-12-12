@@ -78,6 +78,7 @@ import com.salud.personal.ui.theme.WhoopColors
 @Composable
 fun CoachScreen(
     snapshot: UserHealthSnapshot,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val intelligence: CoachIntelligence = remember(snapshot) {
@@ -96,17 +97,28 @@ fun CoachScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Cabecera Resumen Biométrico del Atleta
+        if (onBack != null) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.OnSurface),
+                modifier = Modifier.tactilePress(scaleDown = 0.94f)
+            ) {
+                Text("← Volver", color = WhoopColors.OnSurface)
+            }
+        }
+
+        // Cabecera Resumen Biométrico
         BiometricStatusStrip(snapshot = snapshot, recoveryColor = recoveryColor)
 
-        // 1. Prescripción de Entrenamiento para Hoy
+        // 1. Planificador de Sueño y Ritmo Circadiano (prioritario para salud y descanso)
+        SleepPlannerCard(sleepPlan = intelligence.sleepPlan)
+
+        // 2. Guía de Actividad y Descanso de Hoy (respetando DayRestMode)
         WorkoutPrescriptionCard(
             prescription = intelligence.prescription,
             recoveryColor = recoveryColor
         )
-
-        // 2. Planificador de Sueño y Ritmo Circadiano
-        SleepPlannerCard(sleepPlan = intelligence.sleepPlan)
 
         // 3. Monitor de Sobrecarga y Prevención
         LoadGuardCard(loadGuard = intelligence.loadGuard)

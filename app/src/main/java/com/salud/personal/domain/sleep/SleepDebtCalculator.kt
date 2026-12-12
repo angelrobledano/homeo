@@ -35,14 +35,27 @@ object SleepDebtCalculator {
 
     const val DEFAULT_BASELINE_NEED_HOURS = 7.75
     const val MAX_DAILY_COMPENSATION_MINUTES = 45
+    const val MIN_MAIN_SLEEP_MINUTES = 180
+
+    fun formatDurationMinutes(minutes: Int): String {
+        val safeMin = minutes.coerceAtLeast(0)
+        val h = safeMin / 60
+        val m = safeMin % 60
+        return when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            else -> "${m}m"
+        }
+    }
 
     fun calculate7DayDebt(
         recentSleeps: List<SleepSessionEntity>,
         baselineNeedHours: Double = DEFAULT_BASELINE_NEED_HOURS,
         recentTrimp: Double = 0.0
     ): CumulativeSleepDebt {
-        // Ventana de hasta las últimas 7 noches ordenadas por fecha reciente
+        // Ventana de hasta las últimas 7 noches principales (>= 3h para excluir siestas)
         val last7Sleeps = recentSleeps
+            .filter { it.totalSleepMinutes >= MIN_MAIN_SLEEP_MINUTES }
             .sortedByDescending { it.date }
             .take(7)
 

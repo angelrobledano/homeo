@@ -109,4 +109,27 @@ class SleepDebtCalculatorTest {
         assertEquals(0.50, result.extraNeedTrimpHours, 0.01)
         assertEquals(8.25, result.totalSleepNeedHours, 0.01)
     }
+
+    @Test
+    fun formatDurationMinutes_formatsHoursAndMinutesHumanly() {
+        assertEquals("0m", SleepDebtCalculator.formatDurationMinutes(0))
+        assertEquals("45m", SleepDebtCalculator.formatDurationMinutes(45))
+        assertEquals("1h", SleepDebtCalculator.formatDurationMinutes(60))
+        assertEquals("14h 3m", SleepDebtCalculator.formatDurationMinutes(843))
+    }
+
+    @Test
+    fun calculate7DayDebt_ignoresShortNapsBelow180Minutes() {
+        val today = LocalDate.of(2026, 11, 3)
+        val sleeps = listOf(
+            createSleep(today.minusDays(1), 480),
+            createSleep(today, 45) // legacy nap record shouldn't create 435m false debt
+        )
+        val result = SleepDebtCalculator.calculate7DayDebt(
+            recentSleeps = sleeps,
+            baselineNeedHours = 8.0
+        )
+        assertEquals(0, result.totalDebtMinutes)
+        assertEquals(1, result.analyzedNights)
+    }
 }

@@ -22,9 +22,25 @@
 
     <!-- Navigation -->
     <string name="nav_today">Hoy</string>
+    <string name="nav_rest">Descanso</string>
+    <string name="nav_activity">Actividad</string>
+    <string name="nav_trends">Tendencias</string>
     <string name="nav_workout">Entreno</string>
     <string name="nav_progress">Progreso</string>
     <string name="nav_coach">Coach</string>
+
+    <!-- Rest Modes & Nightly Vitals -->
+    <string name="rest_mode_normal">Equilibrio</string>
+    <string name="rest_mode_rest">Día de descanso</string>
+    <string name="rest_mode_illness">Malestar</string>
+    <string name="rest_mode_banner_rest">Modo descanso activo: objetivos de carga en pausa para priorizar tu recuperación.</string>
+    <string name="rest_mode_banner_illness">Modo cuidado activo: prioriza reposo, hidratación y acostarte temprano hoy.</string>
+    <string name="sleep_hypnogram_title">HIPNOGRAMA CRONOLÓGICO</string>
+    <string name="sleep_hypnogram_fallback">Distribución total (sin tramos horarios)</string>
+    <string name="sleep_nocturnal_hr_title">FC NOCTURNA Y DESCENSO</string>
+    <string name="sleep_circadian_title">REGULARIDAD CIRCADIANA</string>
+    <string name="sleep_nap_badge">+%1$dm siesta</string>
+    <string name="load_calibrating">Calibrando Base</string>
 
     <!-- Dashboard / Today Tab -->
     <string name="dash_day_status">ESTADO DEL DÍA</string>

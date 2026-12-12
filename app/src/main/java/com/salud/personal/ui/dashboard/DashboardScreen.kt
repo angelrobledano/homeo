@@ -17,16 +17,21 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.salud.personal.data.local.entity.HeartRateSampleEntity
+import com.salud.personal.data.local.entity.NightlyVitalsEntity
 import com.salud.personal.data.local.entity.WeightMeasurementEntity
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
 import com.salud.personal.domain.heartrate.HeartRateZonesCalculator
+import com.salud.personal.domain.model.DayRestMode
+import com.salud.personal.domain.recovery.RecoveryCalculator
 import com.salud.personal.domain.strain.StrainCapacityTier
 import com.salud.personal.domain.strain.StrainStatus
 import com.salud.personal.domain.strain.StrainTargetCalculator
 import com.salud.personal.domain.strain.StrainTargetRange
 import com.salud.personal.domain.vitals.MetricBaselineStatus
+import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import com.salud.personal.domain.vitals.VitalsBaselineCalculator
 import com.salud.personal.domain.vitals.VitalsEvaluationResult
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +118,7 @@ fun HoyScreen(
     onOpenActivityDetail: () -> Unit = {},
     onOpenSleepDetail: () -> Unit = {},
     onOpenWorkouts: () -> Unit = {},
+    onOpenCoach: () -> Unit = {},
     onSync: () -> Unit = {},
     todayCheckIn: DailyCheckInEntity? = null,
     todayWorkouts: List<WorkoutSessionEntity> = emptyList(),
@@ -120,6 +126,10 @@ fun HoyScreen(
     allCheckIns: List<DailyCheckInEntity> = emptyList(),
     allWeights: List<WeightMeasurementEntity> = emptyList(),
     allSleeps: List<SleepSessionEntity> = emptyList(),
+    todayNightlyVitals: NightlyVitalsEntity? = null,
+    allNightlyVitals: List<NightlyVitalsEntity> = emptyList(),
+    dayRestMode: DayRestMode = DayRestMode.NORMAL,
+    onSelectRestMode: (DayRestMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -131,6 +141,10 @@ fun HoyScreen(
         allCheckIns = allCheckIns,
         allWeights = allWeights,
         allSleeps = allSleeps,
+        todayNightlyVitals = todayNightlyVitals,
+        allNightlyVitals = allNightlyVitals,
+        dayRestMode = dayRestMode,
+        onSelectRestMode = onSelectRestMode,
         onConnectWatch = { viewModel.connectWatch() },
         onDisconnectWatch = { viewModel.disconnectWatch() },
         onOpenSettings = onOpenSettings,
@@ -139,6 +153,7 @@ fun HoyScreen(
         onOpenActivityDetail = onOpenActivityDetail,
         onOpenSleepDetail = onOpenSleepDetail,
         onOpenWorkouts = onOpenWorkouts,
+        onOpenCoach = onOpenCoach,
         onSync = onSync,
         modifier = modifier
     )
@@ -180,6 +195,10 @@ fun HoyContent(
     allCheckIns: List<DailyCheckInEntity> = emptyList(),
     allWeights: List<WeightMeasurementEntity> = emptyList(),
     allSleeps: List<SleepSessionEntity> = emptyList(),
+    todayNightlyVitals: NightlyVitalsEntity? = null,
+    allNightlyVitals: List<NightlyVitalsEntity> = emptyList(),
+    dayRestMode: DayRestMode = DayRestMode.NORMAL,
+    onSelectRestMode: (DayRestMode) -> Unit = {},
     onConnectWatch: () -> Unit = {},
     onDisconnectWatch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -188,6 +207,7 @@ fun HoyContent(
     onOpenActivityDetail: () -> Unit = {},
     onOpenSleepDetail: () -> Unit = {},
     onOpenWorkouts: () -> Unit = {},
+    onOpenCoach: () -> Unit = {},
     onSync: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -208,7 +228,35 @@ fun HoyContent(
         else -> DashboardTimeMode.EVENING
     }
 
-    val todayRecoveryScore = todayCheckIn?.calculatedRecoveryScore ?: 70
+    // FC en reposo nocturna real (nunca contaminada por pulso diurno)
+    val nocturnalAnalysis = remember(state.todaySleep, todayHrSamples) {
+        val sleep = state.todaySleep
+        if (sleep != null && todayHrSamples.isNotEmpty()) {
+            NocturnalHeartRateAnalyzer.analyze(sleep.startTime, sleep.endTime, todayHrSamples)
+        } else null
+    }
+    val realNocturnalRhr = todayNightlyVitals?.restingHeartRateBpm
+        ?: nocturnalAnalysis?.nocturnalRhrBpm
+        ?: todayCheckIn?.restingHeartRate
+
+    val rhrHistory = remember(allNightlyVitals, allCheckIns) {
+        (allNightlyVitals.mapNotNull { it.restingHeartRateBpm } + allCheckIns.mapNotNull { it.restingHeartRate })
+            .filter { it in 35..120 }
+    }
+    val baselineRhr = if (rhrHistory.size >= 3) rhrHistory.average().roundToInt() else (realNocturnalRhr ?: 55)
+    val todaySleepHours = state.todaySleep?.let { it.totalSleepMinutes / 60.0 } ?: todayCheckIn?.sleepHours
+
+    val todayRecoveryScore = remember(todayCheckIn, realNocturnalRhr, baselineRhr, todaySleepHours) {
+        todayCheckIn?.calculatedRecoveryScore ?: if (todaySleepHours != null || realNocturnalRhr != null) {
+            RecoveryCalculator.calculateRecovery(
+                currentRhr = realNocturnalRhr ?: baselineRhr,
+                baselineRhr = baselineRhr,
+                sleepHours = todaySleepHours ?: 7.5,
+                subjectiveRating = todayCheckIn?.readinessRating ?: 3
+            ).score
+        } else 75
+    }
+
     val strainTarget = remember(todayRecoveryScore) {
         StrainTargetCalculator.calculateTarget(todayRecoveryScore)
     }
@@ -219,10 +267,9 @@ fun HoyContent(
         StrainTargetCalculator.calculateDayStrain(state.todayActivity?.steps ?: 0, workoutTrimpSum)
     }
 
-    val vitalsResult = remember(allCheckIns, allSleeps, allWeights, state.latestHeartRate, state.todaySleep, state.latestMeasurement) {
-        val rhrHistory = allCheckIns.mapNotNull { it.restingHeartRate }
-        val sleepHistory = allCheckIns.map { it.sleepHours }
-        val restorativeHistory = allSleeps.mapNotNull { s ->
+    val vitalsResult = remember(allNightlyVitals, allCheckIns, allSleeps, allWeights, realNocturnalRhr, state.todaySleep, state.latestMeasurement) {
+        val sleepHistory = (allSleeps.filter { it.totalSleepMinutes >= 180 }.map { it.totalSleepMinutes / 60.0 } + allCheckIns.map { it.sleepHours })
+        val restorativeHistory = allSleeps.filter { it.totalSleepMinutes >= 180 }.mapNotNull { s ->
             if (s.totalSleepMinutes > 0) ((s.deepSleepMinutes + s.remSleepMinutes).toDouble() / s.totalSleepMinutes * 100).toInt() else null
         }
         val weightHistory = allWeights.map { it.weightKg }
@@ -231,9 +278,9 @@ fun HoyContent(
         }
 
         VitalsBaselineCalculator.evaluate(
-            todayRhr = state.latestHeartRate?.bpm,
+            todayRhr = realNocturnalRhr,
             rhrHistory = rhrHistory,
-            todaySleepHours = state.todaySleep?.let { it.totalSleepMinutes.toDouble() / 60.0 } ?: todayCheckIn?.sleepHours,
+            todaySleepHours = todaySleepHours,
             sleepHistory = sleepHistory,
             todayRestorativePct = todayRestorativePct,
             restorativeHistory = restorativeHistory,
@@ -300,93 +347,86 @@ fun HoyContent(
                 }
             )
 
-            // Hero Card: Estado Diario Unificado (Recuperación, Diana Esfuerzo, Sueño y FC Reposo)
+            // Selector rápido de Modo de Descanso / Cuidado del Día (estilo Gentler Streak / Oura)
+            DayRestModeSelector(
+                currentMode = dayRestMode,
+                onSelectMode = onSelectRestMode
+            )
+
+            if (dayRestMode.isRestProtected) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = WhoopColors.Sleep.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, WhoopColors.Sleep.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (dayRestMode == DayRestMode.ILLNESS) {
+                            stringResource(R.string.rest_mode_banner_illness)
+                        } else {
+                            stringResource(R.string.rest_mode_banner_rest)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WhoopColors.OnSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            // Hero Card: Equilibrio y Descanso Diario
             DayStateHeroCard(
                 recoveryScore = todayRecoveryScore,
                 currentStrain = currentDayStrain,
                 strainTarget = strainTarget,
                 sleepMinutes = state.todaySleep?.totalSleepMinutes,
-                restingHeartRate = todayCheckIn?.restingHeartRate ?: state.latestHeartRate?.bpm,
+                napMinutes = state.todaySleep?.napMinutes ?: 0,
+                restingHeartRate = realNocturnalRhr,
+                dayRestMode = dayRestMode,
                 timeMode = effectiveTimeMode,
                 onTimeModeChange = { selectedTimeMode = it },
                 onOpenCheckIn = onOpenCheckIn,
                 onOpenSleepDetail = onOpenSleepDetail
             )
 
-            when (effectiveTimeMode) {
-                DashboardTimeMode.MORNING -> {
-                    // Enfoque matutino: Check-in prioritario si falta, diana de esfuerzo y sueño
-                    MorningCheckInCard(
-                        checkIn = todayCheckIn,
-                        onOpenCheckIn = onOpenCheckIn
-                    )
-                    StrainTargetCard(
-                        currentStrain = currentDayStrain,
-                        target = strainTarget,
-                        recoveryScore = todayRecoveryScore
-                    )
-                    if (state.todaySleep != null) {
-                        SleepCard(sleep = state.todaySleep, onClick = onOpenSleepDetail)
-                    } else {
-                        NoSleepCard(onClick = onOpenSleepDetail)
-                    }
-                    StepsCard(activity = state.todayActivity, onClick = onOpenActivityDetail)
-                    if (actualTodayWorkouts.isNotEmpty()) {
-                        TodayWorkoutsCard(workouts = actualTodayWorkouts, onClick = onOpenWorkouts)
-                    }
-                    VitalsBaselineCard(vitals = vitalsResult)
-                    WeightSummaryCard(measurement = state.latestMeasurement, delta7DaysKg = state.delta7DaysKg)
-                    HeartRateCard(sample = state.latestHeartRate, samples = todayHrSamples)
-                }
-                DashboardTimeMode.DAYTIME -> {
-                    // Enfoque activo: Entrenamientos del día, pasos acumulados y progreso de esfuerzo
-                    if (actualTodayWorkouts.isNotEmpty()) {
-                        TodayWorkoutsCard(workouts = actualTodayWorkouts, onClick = onOpenWorkouts)
-                    }
-                    StepsCard(activity = state.todayActivity, onClick = onOpenActivityDetail)
-                    StrainTargetCard(
-                        currentStrain = currentDayStrain,
-                        target = strainTarget,
-                        recoveryScore = todayRecoveryScore
-                    )
-                    MorningCheckInCard(
-                        checkIn = todayCheckIn,
-                        onOpenCheckIn = onOpenCheckIn
-                    )
-                    if (state.todaySleep != null) {
-                        SleepCard(sleep = state.todaySleep, onClick = onOpenSleepDetail)
-                    }
-                    VitalsBaselineCard(vitals = vitalsResult)
-                    WeightSummaryCard(measurement = state.latestMeasurement, delta7DaysKg = state.delta7DaysKg)
-                    HeartRateCard(sample = state.latestHeartRate, samples = todayHrSamples)
-                }
-                DashboardTimeMode.EVENING -> {
-                    // Enfoque nocturno: Balance de esfuerzo completado, preparación para dormir y descanso
-                    if (state.todaySleep != null) {
-                        SleepCard(sleep = state.todaySleep, onClick = onOpenSleepDetail)
-                    } else {
-                        NoSleepCard(onClick = onOpenSleepDetail)
-                    }
-                    StrainTargetCard(
-                        currentStrain = currentDayStrain,
-                        target = strainTarget,
-                        recoveryScore = todayRecoveryScore
-                    )
-                    StepsCard(activity = state.todayActivity, onClick = onOpenActivityDetail)
-                    if (actualTodayWorkouts.isNotEmpty()) {
-                        TodayWorkoutsCard(workouts = actualTodayWorkouts, onClick = onOpenWorkouts)
-                    }
-                    MorningCheckInCard(
-                        checkIn = todayCheckIn,
-                        onOpenCheckIn = onOpenCheckIn
-                    )
-                    VitalsBaselineCard(vitals = vitalsResult)
-                    WeightSummaryCard(measurement = state.latestMeasurement, delta7DaysKg = state.delta7DaysKg)
-                    HeartRateCard(sample = state.latestHeartRate, samples = todayHrSamples)
-                }
+            // Prioridad 1: Sueño y Vitales Nocturnos arriba (visibles sin hacer scroll largo)
+            if (state.todaySleep != null) {
+                SleepCard(
+                    sleep = state.todaySleep,
+                    nightlyVitals = todayNightlyVitals,
+                    onClick = onOpenSleepDetail
+                )
+            } else {
+                NoSleepCard(onClick = onOpenSleepDetail)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Prioridad 2: Desviaciones de Vitales frente a tu Línea Base personal
+            VitalsBaselineCard(vitals = vitalsResult)
+
+            // Prioridad 3: Check-in y Acceso rápido al Coach de descanso/salud
+            MorningCheckInCard(
+                checkIn = todayCheckIn,
+                onOpenCheckIn = onOpenCheckIn
+            )
+            CoachQuickBannerCard(onClick = onOpenCoach)
+
+            // Prioridad 4: Actividad, pasos y sesiones del día (respetando modo descanso)
+            if (actualTodayWorkouts.isNotEmpty()) {
+                TodayWorkoutsCard(workouts = actualTodayWorkouts, onClick = onOpenWorkouts)
+            }
+            StepsCard(activity = state.todayActivity, onClick = onOpenActivityDetail)
+            if (!dayRestMode.isRestProtected && effectiveTimeMode != DashboardTimeMode.EVENING) {
+                StrainTargetCard(
+                    currentStrain = currentDayStrain,
+                    target = strainTarget,
+                    recoveryScore = todayRecoveryScore
+                )
+            }
+
+            // Prioridad 5: Peso biológico y pulso continuo
+            WeightSummaryCard(measurement = state.latestMeasurement, delta7DaysKg = state.delta7DaysKg)
+            HeartRateCard(sample = state.latestHeartRate, samples = todayHrSamples)
+
+            Spacer(modifier = Modifier.height(88.dp))
         }
     }
 }
@@ -398,12 +438,103 @@ enum class DashboardTimeMode(val title: String, val icon: String) {
 }
 
 @Composable
+private fun DayRestModeSelector(
+    currentMode: DayRestMode,
+    onSelectMode: (DayRestMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        DayRestMode.entries.forEach { mode ->
+            val selected = mode == currentMode
+            val (label, accent) = when (mode) {
+                DayRestMode.NORMAL -> stringResource(R.string.rest_mode_normal) to WhoopColors.RecoveryHigh
+                DayRestMode.REST_DAY -> stringResource(R.string.rest_mode_rest) to WhoopColors.Sleep
+                DayRestMode.ILLNESS -> stringResource(R.string.rest_mode_illness) to WhoopColors.Warning
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) accent.copy(alpha = 0.16f) else WhoopColors.Surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) accent.copy(alpha = 0.65f) else WhoopColors.Outline
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .tactilePress(scaleDown = 0.95f)
+                    .clickable { onSelectMode(mode) }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) accent else WhoopColors.OnSurfaceSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoachQuickBannerCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    EasySpotlightCard(
+        spotlightAccent = WhoopColors.Sleep,
+        modifier = modifier
+            .fillMaxWidth()
+            .tactilePress(scaleDown = 0.97f)
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.coach_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = WhoopColors.Sleep
+                )
+                Text(
+                    text = "Planificador nocturno, ritmo circadiano y guía de hoy",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WhoopColors.OnSurfaceSecondary
+                )
+            }
+            Text(
+                text = "→",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = WhoopColors.Sleep
+            )
+        }
+    }
+}
+
+@Composable
 private fun DayStateHeroCard(
     recoveryScore: Int,
     currentStrain: Double,
     strainTarget: StrainTargetRange,
     sleepMinutes: Int?,
+    napMinutes: Int = 0,
     restingHeartRate: Int?,
+    dayRestMode: DayRestMode = DayRestMode.NORMAL,
     timeMode: DashboardTimeMode,
     onTimeModeChange: (DashboardTimeMode) -> Unit,
     onOpenCheckIn: () -> Unit,
@@ -529,45 +660,12 @@ private fun DayStateHeroCard(
                     )
                 }
 
-                // Grid de métricas clave (Esfuerzo, Sueño, FC Reposo)
+                // Grid de métricas clave (Sueño, FC Reposo nocturna, Actividad)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Esfuerzo (Strain)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(R.string.dash_strain),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.OnSurfaceTertiary
-                            )
-                            Text(
-                                text = "${String.format(Locale.US, "%.1f", currentStrain)} / ${strainTarget.displayRange}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                fontWeight = FontWeight.Bold,
-                                color = WhoopColors.Strain
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .background(WhoopColors.StrainTrack, RoundedCornerShape(3.dp))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animatedStrain)
-                                    .fillMaxHeight()
-                                    .background(WhoopColors.Strain, RoundedCornerShape(3.dp))
-                            )
-                        }
-                    }
-
-                    // Sueño de anoche
+                    // Sueño de anoche (prioritario)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -581,7 +679,8 @@ private fun DayStateHeroCard(
                             color = WhoopColors.OnSurfaceTertiary
                         )
                         val sleepText = sleepMinutes?.let {
-                            "${it / 60}h ${it % 60}m"
+                            val base = "${it / 60}h ${it % 60}m"
+                            if (napMinutes > 0) "$base (+${napMinutes}m)" else base
                         } ?: stringResource(R.string.pending)
                         Text(
                             text = sleepText,
@@ -591,7 +690,7 @@ private fun DayStateHeroCard(
                         )
                     }
 
-                    // FC Reposo
+                    // FC Reposo nocturna real
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -606,28 +705,69 @@ private fun DayStateHeroCard(
                             text = if (restingHeartRate != null) "$restingHeartRate lpm" else "-- lpm",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                             fontWeight = FontWeight.Bold,
-                            color = WhoopColors.OnSurface
+                            color = if (restingHeartRate != null) WhoopColors.OnSurface else WhoopColors.OnSurfaceTertiary
                         )
+                    }
+
+                    // Actividad / Carga del día (suave y sin presión en modo descanso)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.nav_activity),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WhoopColors.OnSurfaceTertiary
+                            )
+                            Text(
+                                text = if (dayRestMode.isRestProtected) {
+                                    "Protegido"
+                                } else {
+                                    "${String.format(Locale.US, "%.1f", currentStrain)} pts"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (dayRestMode.isRestProtected) WhoopColors.Sleep else WhoopColors.Strain
+                            )
+                        }
+                        if (!dayRestMode.isRestProtected) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .background(WhoopColors.StrainTrack, RoundedCornerShape(3.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedStrain)
+                                        .fillMaxHeight()
+                                        .background(WhoopColors.Strain, RoundedCornerShape(3.dp))
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Frase accionable adaptativa según el momento del día
+            // Frase adaptativa serena centrada en equilibrio y descanso
             HorizontalDivider(color = WhoopColors.Outline.copy(alpha = 0.3f))
 
-            val contextText = when (timeMode) {
-                DashboardTimeMode.MORNING -> {
-                    if (recoveryScore >= 67) "🌅 Mañana: Sistema nervioso plenamente recuperado. Objetivo de esfuerzo alto (hasta ${String.format(Locale.US, "%.1f", strainTarget.maxStrain)} pts)."
-                    else if (recoveryScore >= 34) "🌅 Mañana: Capacidad moderada. Enfoque en volumen aeróbico Z2 o fuerza técnica sin fatiga excesiva."
-                    else "🌅 Mañana: Recuperación baja. Prioriza regeneración, hidratación y descanso activo."
+            val contextText = when {
+                dayRestMode == DayRestMode.ILLNESS ->
+                    "Modo cuidado activo: prioriza hidratación, reposo y descanso nocturno temprano."
+                dayRestMode == DayRestMode.REST_DAY ->
+                    "Día de descanso elegido: consolida energía sin presión por acumular actividad."
+                timeMode == DashboardTimeMode.MORNING -> {
+                    if (recoveryScore >= 67) "Mañana: buen equilibrio basal. Día favorable para actividad o movimiento fluido."
+                    else if (recoveryScore >= 34) "Mañana: recuperación intermedia. Mantén un ritmo sostenible y cuida la hidratación."
+                    else "Mañana: señales de fatiga. Prioriza pausas activas y acuéstate un poco antes hoy."
                 }
-                DashboardTimeMode.DAYTIME -> {
-                    val remaining = (strainTarget.maxStrain - currentStrain).coerceAtLeast(0.0)
-                    if (remaining > 0.5) "⚡ Tarde: Faltan ${String.format(Locale.US, "%.1f", remaining)} pts de esfuerzo para completar la diana recomendada."
-                    else "⚡ Tarde: ¡Objetivo de esfuerzo diario alcanzado! Modula las cargas restantes del día."
+                timeMode == DashboardTimeMode.DAYTIME -> {
+                    "Tarde: homeostasis estable (${String.format(Locale.US, "%.1f", currentStrain)} pts acumulados). Evita estimulantes en la segunda mitad de la tarde."
                 }
-                DashboardTimeMode.EVENING -> {
-                    "🌙 Noche: Balance fijado en ${String.format(Locale.US, "%.1f", currentStrain)} pts. Inicia tu desconexión de pantallas para optimizar el descanso."
+                else -> {
+                    "Noche: momento de bajar pulsaciones. Reduce pantallas y prepara tu descanso nocturno."
                 }
             }
 
@@ -1650,6 +1790,7 @@ private fun CompactMetric(
 @Composable
 private fun SleepCard(
     sleep: SleepSessionEntity,
+    nightlyVitals: NightlyVitalsEntity? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1700,12 +1841,32 @@ private fun SleepCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Text(
-                    text = "${hours}h ${minutes}m",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
-                    fontWeight = FontWeight.Bold,
-                    color = WhoopColors.Sleep
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${hours}h ${minutes}m",
+                        style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Bold,
+                        color = WhoopColors.Sleep
+                    )
+                    if (sleep.napMinutes > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = WhoopColors.SleepRem.copy(alpha = 0.16f),
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sleep_nap_badge, sleep.napMinutes),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = WhoopColors.SleepRem,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
 
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1718,6 +1879,36 @@ private fun SleepCard(
                         color = WhoopColors.Sleep,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
+                }
+            }
+
+            // Vitales nocturnos reales (solo si existen en Health Connect)
+            if (nightlyVitals != null && (nightlyVitals.hrvRmssdMs != null || nightlyVitals.spo2AvgPct != null || nightlyVitals.respiratoryRateRpm != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    nightlyVitals.hrvRmssdMs?.let { hrv ->
+                        CompactMetric(
+                            label = "VFC (HRV)",
+                            value = "${hrv.toInt()} ms",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    nightlyVitals.spo2AvgPct?.let { spo2 ->
+                        CompactMetric(
+                            label = "SpO₂",
+                            value = "${String.format(Locale.US, "%.1f", spo2)}%",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    nightlyVitals.respiratoryRateRpm?.let { resp ->
+                        CompactMetric(
+                            label = "Resp.",
+                            value = "${String.format(Locale.US, "%.1f", resp)} rpm",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 

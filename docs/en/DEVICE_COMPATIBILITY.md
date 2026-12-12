@@ -45,8 +45,8 @@ This document provides technical documentation on supported hardware devices, co
 
 #### Integration Architecture
 - Uses the official Android Jetpack Health Connect SDK (`androidx.health.connect:connect-client:1.1.0-alpha11`).
-- Queries `WeightRecord` and `BodyFatRecord` instances populated by the manufacturer companion app.
-- Ingestion filter automatically discards abnormal readings (< 35 kg or > 250 kg) to prevent accidental steps, pet steps, or tare calibration errors from corrupting baseline trends.
+- Queries `WeightRecord` and `BodyFatRecord` instances populated by the manufacturer companion app, plus Zepp/wearable `SleepSessionRecord` (with chronological stage timestamps and main-night vs. nap separation at a 180-minute threshold), `StepsRecord`, `HeartRateRecord`, `RestingHeartRateRecord`, `HeartRateVariabilityRmssdRecord`, `OxygenSaturationRecord`, `RespiratoryRateRecord`, and `ExerciseSessionRecord`.
+- Ingestion filter automatically discards abnormal weight readings (< 35 kg or > 250 kg) to prevent accidental steps, pet steps, or tare calibration errors from corrupting baseline trends.
 
 #### Deduplication Window
 - Health Connect records within 3 minutes of an existing local Room record are evaluated: if weight matches within $\pm 0.05$ kg, duplicate insertion is suppressed.

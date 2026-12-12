@@ -49,28 +49,31 @@
 ## Key Features
 
 - **Daily Biometric Cockpit (`DashboardScreen`):**
-  - **Dynamic Recovery Ring:** Calculated from resting heart rate deviations against your 30-day baseline and sleep duration.
-  - **Daily Strain Target:** Dynamic daily exertion target based on morning recovery score.
-  - **Vitals Baseline Card:** Live evaluation of whether Resting Heart Rate, Sleep, and Weight fall within your individual baseline range.
+  - **Rest & Care Mode Selector:** 1-tap toggle between *Balance*, *Rest Day*, and *Recovery Care* to pause activity strain targets on rest/illness days.
+  - **Dynamic Recovery Ring:** Calculated from real nocturnal resting heart rate deviations against your personal baseline, sleep duration, and morning check-in.
+  - **Sleep & Nightly Vitals Priority:** Displays sleep duration, separate daytime naps, and real nocturnal HRV, SpO₂, and respiratory rate when provided by Health Connect.
+  - **Vitals Baseline Card:** Live evaluation of whether nocturnal Resting Heart Rate, Sleep, Restorative Sleep %, and Weight fall within your individual baseline range.
   - **Biological Weight Card:** Filters scale calibration errors and accidental steps (< 35 kg or > 250 kg) to track true 7-day weight delta.
   - **Smartwatch Connection Status:** Real-time BLE connection state and battery telemetry for Amazfit GTR 3.
 
-- **Athletic Load & Trends (`ProgressScreen`):**
-  - **Temporal Granularity Selectors (7D / 30D / 90D):** Instantaneous comparison of training load (TRIMP), steps, sleep, and resting heart rate against the preceding identical window (7d vs 7d, 30d vs 30d, 90d vs 90d).
-  - **Acute:Chronic Workload Ratio (ACWR):** Visual 4-zone gauge (<0.8 Under-training, 0.8–1.3 Sweet Spot, 1.3–1.5 Caution, >1.5 Danger Zone) based on Tim Gabbett's workload model.
-  - **4-Week Workload History:** Bar chart illustrating chronic capacity vs. acute spikes.
-  - **30-Day Resting Heart Rate Trend:** Moving point curve plotted against your personal physiological baseline.
-  - **Trend Weight (EMA Filter):** Exponential Moving Average ($\alpha = 0.10$) isolating water retention, sodium, and glycogen shifts from actual adipose/lean mass changes.
-  - **Habit Impact Matrix (Journal):** Statistical correlation analysis measuring how habits (e.g., late hydration, sauna, alcohol, magnesium) affect next-morning recovery and sleep debt.
+- **Dedicated Rest & Sleep Hub (`SleepDetailScreen`):**
+  - **Chronological Hypnogram:** 4-lane timeline chart rendered from Health Connect stage timestamps (Awake, REM, Light, Deep), with honest fallback for legacy nights.
+  - **Nocturnal Heart Rate Curve:** Plots overnight HR samples, highlights the lowest nadir, computes dipping percentage, and identifies early vs. late recovery patterns.
+  - **Circadian Regularity (Social Jetlag):** Measures bedtime and wake-time drift across 7–14 nights across midnight boundaries.
+  - **Sleep Debt & Wind-Down Planner:** Tracks rolling 7-day sleep debt (formatted in `Xh Ym`, excluding naps) alongside bedtime, caffeine, and dinner cutoffs.
 
-- **Workout Analysis & GPS Tracking (`WorkoutScreen`):**
-  - Real-time GPS outdoor activity tracking with local OpenStreetMap caching via osmdroid.
-  - Manual workout logging with RPE (Borg CR10) load estimation.
-  - Physiological heart rate zone distribution (Zone 1 Recovery to Zone 5 Anaerobic/Max).
+- **Health-First Trends (`ProgressScreen`):**
+  - **Temporal Granularity Selectors (7D / 30D / 90D):** Instantaneous comparison of training load (TRIMP), steps, main sleep duration, and nocturnal resting heart rate against the preceding identical window (7d vs 7d, 30d vs 30d, 90d vs 90d).
+  - **30-Day Nocturnal RHR & Habit Impact Matrix:** Prioritizes resting heart rate stability and how evening habits (late meals, caffeine, alcohol, stress, screens) impact next-morning recovery.
+  - **Trend Weight (EMA Filter):** Exponential Moving Average ($\alpha = 0.10$) isolating water retention, sodium, and glycogen shifts from actual adipose/lean mass changes.
+  - **Acute:Chronic Workload Ratio (ACWR):** Visual 4-zone gauge (<0.8 Under-training, 0.8–1.3 Sweet Spot, 1.3–1.5 Caution, >1.5 Danger Zone) based on Tim Gabbett's workload model.
+
+- **Activity & Relative Load (`WorkoutScreen`):**
+  - Evaluates 7-day TRIMP relative to your personal 28-day chronic baseline (`evaluateRelativeWeeklyLoad`) to prevent false fixed-threshold overload alarms.
+  - Real-time GPS outdoor activity tracking with local OpenStreetMap caching via osmdroid, manual RPE logging, and heart rate zone distribution (Zone 1 to Zone 5).
 
 - **Rule-Based Physiological Coach (`CoachScreen`):**
-  - Deterministic recommendations for workout volume, sleep schedule, and recovery protocols.
-  - Sleep debt calculator tracking accumulated sleep deficit over rolling 7-day windows.
+  - Sleep-first daily guidance prioritizing nocturnal recovery plans, circadian timing, and rest-mode-aware activity prescriptions.
 
 - **Closed Period Summaries (`PeriodSummaryScreen`):**
   - Structured retrospectives across Daily, Weekly, Monthly, and Annual periods with closed balance sheets.

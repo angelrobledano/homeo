@@ -22,10 +22,11 @@ Homeo follows **Clean Architecture** combined with the **Model-View-Intent (MVI)
 ```mermaid
 graph TD
     subgraph UI ["UI Layer (Jetpack Compose)"]
-        Dashboard["DashboardScreen (Daily Cockpit)"]
-        Progress["ProgressScreen (ACWR & Trends)"]
-        Workout["WorkoutScreen (GPS & HR Zones)"]
-        Coach["CoachScreen (Physiological Advice)"]
+        Dashboard["DashboardScreen (Today & Rest Mode)"]
+        Rest["SleepDetailScreen (Rest & Circadian Hub)"]
+        Workout["WorkoutScreen (Activity & Relative Load)"]
+        Progress["ProgressScreen (Health Trends & ACWR)"]
+        Coach["CoachScreen (Sleep & Recovery Advice)"]
         NavHost["MainNavHost & Navigation"]
     end
 
@@ -38,10 +39,11 @@ graph TD
 
     subgraph Domain ["Domain Layer (Pure Kotlin)"]
         TrendsCalc["TrendsCalculator (ACWR, TRIMP, EMA)"]
+        SleepCalc["SleepDebt, CircadianRegularity & StagesCodec"]
         RecoveryCalc["RecoveryCalculator"]
         CoachEngine["CoachHeuristicEngine"]
         HabitsCalc["HabitCorrelationCalculator"]
-        VitalsCalc["VitalsBaselineCalculator"]
+        VitalsCalc["VitalsBaseline & NocturnalHrAnalyzer"]
     end
 
     subgraph Data ["Data Layer"]
@@ -105,18 +107,21 @@ Contains all sports physiology models and business algorithms:
   - `calculateRhrTrend(points)`: Calculates 30-day trimmed baseline and standard deviations for resting heart rate.
   - `calculateWeeklyComparison(...)`: Computes period-over-period deltas for TRIMP, steps, sleep, and heart rate across 7D, 30D, and 90D windows.
 - **`RecoveryCalculator`:** Weighted composite index evaluating resting heart rate vs. baseline, sleep duration, and subjective check-in.
-- **`CoachHeuristicEngine`:** Deterministic recommendation generator providing training strain targets, active recovery suggestions, and bedtime advice.
+- **`CircadianRegularityCalculator` & `SleepStagesCodec`:** Evaluates bedtime/wake-time drift across 7–14 nights around midnight and serializes chronological sleep stages (`D`/`R`/`L`/`A`).
+- **`NocturnalHeartRateAnalyzer`:** Computes nocturnal 10th-percentile resting HR, nadir timing, dipping percentage, and curve points strictly inside the sleep window.
+- **`CoachHeuristicEngine`:** Deterministic recommendation generator prioritizing sleep planning and rest-mode-aware activity guidance.
 - **`VitalsBaselineCalculator`:** Evaluates daily metrics against individual physiological tolerance ranges.
 
 ### 4. Data Layer (`com.salud.personal.data.*`)
 
-#### Room Local Database (`data/local`)
+#### Room Local Database (`data/local`, Schema v8)
 - **`AppDatabase`:** Room SQLite database instance managing entities:
   - `WeightMeasurementEntity`: Timestamped weight, body fat, impedance, provenance.
   - `WorkoutSessionEntity`: Activity type, start/end timestamps, duration, average/max HR, TRIMP, RPE, GPS path.
-  - `DailyCheckInEntity`: Date, subjective readiness, resting heart rate, sleep rating, journal tags.
+  - `DailyCheckInEntity`: Date, subjective readiness, resting heart rate, sleep rating, journal tags, `restMode` (`NORMAL`, `REST_DAY`, `ILLNESS`).
   - `DailyActivityEntity`: Daily steps, distance, active calories.
-  - `SleepSessionEntity`: Sleep date, duration, stage distribution (deep, light, REM, awake).
+  - `SleepSessionEntity`: Sleep date, duration, stage distribution, separate `napMinutes`, and chronological `stagesJson`.
+  - `NightlyVitalsEntity`: Per-date nocturnal resting HR (`restingHeartRateBpm`), `hrvRmssdMs`, `spo2AvgPct`, and `respiratoryRateRpm`.
 
 #### Bluetooth Low Energy Driver (`data/ble`)
 - **`AmazfitBleManager`:** Implements BluetoothGATT callbacks to communicate with Zepp OS smartwatches.

@@ -60,15 +60,28 @@ class CoachViewModelTest {
     }
 
     private class FakeHeartRateDao : HeartRateDao {
-        val hrFlow = MutableStateFlow<HeartRateSampleEntity?>(null)
+        val hrFlow = MutableStateFlow<List<HeartRateSampleEntity>>(emptyList())
         override suspend fun insert(entity: HeartRateSampleEntity): Long = 1L
         override suspend fun insertAll(entities: List<HeartRateSampleEntity>): List<Long> = emptyList()
-        override fun getLatestSample(): Flow<HeartRateSampleEntity?> = hrFlow
-        override suspend fun getSamplesInRange(fromTimestamp: Long, toTimestamp: Long): List<HeartRateSampleEntity> = emptyList()
-        override suspend fun count(): Int = 0
-        override suspend fun getLatestSampleSync(): HeartRateSampleEntity? = null
-        override fun getAllSamples(): Flow<List<HeartRateSampleEntity>> = flowOf(emptyList())
-        override suspend fun getRecentSamplesList(limit: Int): List<HeartRateSampleEntity> = listOfNotNull(hrFlow.value)
+        override fun getLatestSample(): Flow<HeartRateSampleEntity?> = flowOf(hrFlow.value.firstOrNull())
+        override suspend fun getSamplesInRange(fromTimestamp: Long, toTimestamp: Long): List<HeartRateSampleEntity> = hrFlow.value
+        override suspend fun count(): Int = hrFlow.value.size
+        override suspend fun getLatestSampleSync(): HeartRateSampleEntity? = hrFlow.value.firstOrNull()
+        override fun getAllSamples(): Flow<List<HeartRateSampleEntity>> = hrFlow
+        override suspend fun getRecentSamplesList(limit: Int): List<HeartRateSampleEntity> = hrFlow.value
+        override suspend fun deleteAll(): Int = 0
+    }
+
+    private class FakeNightlyVitalsDao : com.salud.personal.data.local.dao.NightlyVitalsDao {
+        val vitalsFlow = MutableStateFlow<List<com.salud.personal.data.local.entity.NightlyVitalsEntity>>(emptyList())
+        override suspend fun insertOrUpdate(vitals: com.salud.personal.data.local.entity.NightlyVitalsEntity): Long = 1L
+        override fun observeForDate(date: LocalDate): Flow<com.salud.personal.data.local.entity.NightlyVitalsEntity?> =
+            flowOf(vitalsFlow.value.firstOrNull { it.date == date })
+        override suspend fun getForDate(date: LocalDate): com.salud.personal.data.local.entity.NightlyVitalsEntity? =
+            vitalsFlow.value.firstOrNull { it.date == date }
+        override fun observeRecent(limit: Int): Flow<List<com.salud.personal.data.local.entity.NightlyVitalsEntity>> = vitalsFlow
+        override fun getAll(): Flow<List<com.salud.personal.data.local.entity.NightlyVitalsEntity>> = vitalsFlow
+        override suspend fun getAllList(): List<com.salud.personal.data.local.entity.NightlyVitalsEntity> = vitalsFlow.value
         override suspend fun deleteAll(): Int = 0
     }
 
@@ -108,6 +121,7 @@ class CoachViewModelTest {
     private lateinit var weightRepository: WeightRepository
     private lateinit var dailyCheckInDao: FakeDailyCheckInDao
     private lateinit var sleepSessionDao: FakeSleepSessionDao
+    private lateinit var nightlyVitalsDao: FakeNightlyVitalsDao
 
     @Before
     fun setUp() {
@@ -118,6 +132,7 @@ class CoachViewModelTest {
         weightRepository = WeightRepository(FakeWeightDao())
         dailyCheckInDao = FakeDailyCheckInDao()
         sleepSessionDao = FakeSleepSessionDao()
+        nightlyVitalsDao = FakeNightlyVitalsDao()
     }
 
     @After
@@ -155,18 +170,31 @@ class CoachViewModelTest {
             )
         )
 
-        heartRateDao.hrFlow.value = HeartRateSampleEntity(
-            id = 1L,
-            sourceDevice = "Amazfit GTR 3",
-            bpm = 56,
-            timestamp = now.toEpochMilli()
+        // Daytime HR sample alone (without sleep/vitals/checkin) must NOT pollute RHR
+        heartRateDao.hrFlow.value = listOf(
+            HeartRateSampleEntity(
+                id = 1L,
+                sourceDevice = "Amazfit GTR 3",
+                bpm = 82,
+                timestamp = now.toEpochMilli()
+            )
+        )
+        nightlyVitalsDao.vitalsFlow.value = listOf(
+            com.salud.personal.data.local.entity.NightlyVitalsEntity(
+                date = LocalDate.now(),
+                restingHeartRateBpm = 54,
+                hrvRmssdMs = 46.5,
+                spo2AvgPct = 97.2,
+                respiratoryRateRpm = 14.5
+            )
         )
 
         val viewModel = CoachViewModel(
             dailyActivityDao = dailyActivityDao,
             workoutDao = workoutDao,
             heartRateDao = heartRateDao,
-            weightRepository = weightRepository
+            weightRepository = weightRepository,
+            nightlyVitalsDao = nightlyVitalsDao
         )
 
         advanceUntilIdle()
@@ -176,7 +204,9 @@ class CoachViewModelTest {
         assertEquals(8500, snapshot.stepsToday)
         assertEquals(95.0, snapshot.recent7DaysTrimp, 0.01)
         assertEquals("CrossFit Murph", snapshot.lastWorkoutType)
-        assertEquals(56, snapshot.restingHeartRate)
+        assertEquals(54, snapshot.restingHeartRate)
+        assertEquals(46.5, snapshot.hrvRmssdMs ?: 0.0, 0.01)
+        assertEquals(97.2, snapshot.spo2AvgPct ?: 0.0, 0.01)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.salud.personal.domain.coach
 
+import com.salud.personal.domain.model.DayRestMode
+import com.salud.personal.domain.sleep.SleepDebtCalculator
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -29,7 +31,11 @@ data class UserHealthSnapshot(
     val caffeineCutoffTime: String = "16:00",
     val dinnerCutoffTime: String = "21:00",
     val habitTip: String? = null,
-    val habitInsights: List<com.salud.personal.domain.habits.HabitInsight> = emptyList()
+    val habitInsights: List<com.salud.personal.domain.habits.HabitInsight> = emptyList(),
+    val dayRestMode: DayRestMode = DayRestMode.NORMAL,
+    val hrvRmssdMs: Double? = null,
+    val spo2AvgPct: Double? = null,
+    val respiratoryRateRpm: Double? = null
 )
 
 data class CoachBiometricFactor(
@@ -103,53 +109,70 @@ object CoachHeuristicEngine {
         val rec = generateRecommendation(snapshot)
         val recovery = snapshot.recoveryScore
 
-        // 1. Prescripción de entrenamiento
+        // 1. Prescripción / Guía de actividad y descanso
         val prescription = when {
+            snapshot.dayRestMode == DayRestMode.ILLNESS -> WorkoutPrescription(
+                title = "Descanso y Cuidado Fisiológico",
+                targetStrainRange = "Sin objetivo de carga",
+                recommendedRpe = "Descanso total",
+                suggestedActivity = "Reposo, hidratación y evitar estrés físico hasta normalizar pulso y sensaciones.",
+                rationale = "Modo malestar activo: el cuerpo destina energía al sistema inmunitario y la recuperación basal."
+            )
+            snapshot.dayRestMode == DayRestMode.REST_DAY -> WorkoutPrescription(
+                title = "Día de Descanso Protegido",
+                targetStrainRange = "Movimiento libre",
+                recommendedRpe = "RPE ≤ 4 (Sin exigencia)",
+                suggestedActivity = "Paseo relajado al aire libre, respiración profunda o estiramientos suaves si te apetece.",
+                rationale = "Has priorizado la recuperación hoy: consolidar descanso reduce el estrés acumulado y mejora la calidad del sueño."
+            )
             recovery >= 67 -> WorkoutPrescription(
-                title = "Día de Carga y Rendimiento",
+                title = "Buena Disponibilidad para Actividad",
                 targetStrainRange = "${String.format(Locale.US, "%.1f", snapshot.targetStrainMin)} - ${String.format(Locale.US, "%.1f", snapshot.targetStrainMax)} pts",
-                recommendedRpe = "RPE 8 - 9 (Tolerancia máxima al esfuerzo)",
+                recommendedRpe = "RPE 7 - 9 (Según sensaciones)",
                 suggestedActivity = if (snapshot.lastWorkoutType == "CROSSFIT_WOD" || snapshot.lastWorkoutType == "STRENGTH") {
-                    "Fuerza pesada o WOD metabólico. Si hay fatiga muscular previa, opta por carrera/remo en intervalos."
+                    "Actividad cardiovascular fluida (caminata rápida, bici o carrera suave) o sesión técnica alternando grupos musculares."
                 } else {
-                    "WOD de alta intensidad, series de fuerza máxima o levantamientos olímpicos."
+                    "Sesión completa de fuerza controlada o cardio aeróbico/intervalos manteniendo técnica limpia."
                 },
-                rationale = "Sistema nervioso central y cardiovascular plenamente recuperados para tolerar sobrecarga progresiva."
+                rationale = "Tus biomarcadores nocturnos indican buena homeostasis para asimilar actividad física."
             )
             recovery >= 34 -> WorkoutPrescription(
-                title = "Mantenimiento Aeróbico y Técnica",
+                title = "Actividad Moderada y Sostenible",
                 targetStrainRange = "${String.format(Locale.US, "%.1f", snapshot.targetStrainMin)} - ${String.format(Locale.US, "%.1f", snapshot.targetStrainMax)} pts",
-                recommendedRpe = "RPE 6 - 7 (Evitar fallo neuromuscular)",
-                suggestedActivity = "Cardio constante en Zona 2 (60-70% FC máx) de 35-45 min o fuerza técnica con descansos amplios.",
-                rationale = "Capacidad media de asimilación. Un esfuerzo excesivo hoy comprometería la recuperación de mañana."
+                recommendedRpe = "RPE 5 - 7 (Ritmo conversacional)",
+                suggestedActivity = "Caminata activa o cardio suave en Zona 2 (30-45 min) o movilidad y fuerza ligera sin agotar reservas.",
+                rationale = "Recuperación intermedia: mantener movimiento ligero ayuda a la salud sin comprometer el descanso de esta noche."
             )
             else -> WorkoutPrescription(
-                title = "Descanso Activo / Regeneración",
+                title = "Prioridad: Descanso y Regeneración",
                 targetStrainRange = "${String.format(Locale.US, "%.1f", snapshot.targetStrainMin)} - ${String.format(Locale.US, "%.1f", snapshot.targetStrainMax)} pts",
-                recommendedRpe = "RPE ≤ 5 (Sin fatiga)",
-                suggestedActivity = "Caminata suave al aire libre de 20-30 min, estiramientos dinámicos o trabajo de movilidad articular.",
-                rationale = "Biomarcadores en zona baja. El cuerpo requiere restaurar el sistema parasimpático antes de volver a cargar."
+                recommendedRpe = "RPE ≤ 4 (Suave)",
+                suggestedActivity = "Caminata tranquila al aire libre de 20-30 min, estiramientos suaves o pausa de descanso.",
+                rationale = "Biomarcadores en zona de fatiga. El sistema nervioso necesita bajar revoluciones para recuperar el equilibrio."
             )
         }
 
         // 2. Plan de sueño
         val needMin = (snapshot.sleepNeedHours * 60).roundToInt()
-        val needH = needMin / 60
-        val needM = needMin % 60
+        val needFormatted = SleepDebtCalculator.formatDurationMinutes(needMin)
         val debtMin = (snapshot.sleepDebtHours * 60).roundToInt().coerceAtLeast(0)
+        val debtFormatted = SleepDebtCalculator.formatDurationMinutes(debtMin)
 
         val sleepPlan = SleepCoachPlan(
-            sleepNeedFormatted = "${needH}h ${needM}m",
-            sleepDebtFormatted = if (debtMin > 0) "+${debtMin}m deuda (7d)" else "Sin deuda de sueño",
+            sleepNeedFormatted = needFormatted,
+            sleepDebtFormatted = if (debtMin > 0) "+$debtFormatted deuda (7d)" else "Sin deuda de sueño",
             targetBedtime = snapshot.targetBedtime,
             caffeineCutoff = snapshot.caffeineCutoffTime,
             dinnerCutoff = snapshot.dinnerCutoffTime,
-            tip = if (debtMin > 45) {
-                "Arrastras ${debtMin}m de deuda en los últimos 7 días. Se ha compensado parte en tu hora sugerida de hoy para acelerar tu recuperación."
-            } else if (debtMin > 15) {
-                "Tienes ${debtMin}m de déficit acumulado. Adelanta unos minutos tu descanso de hoy para restaurar el sueño profundo."
-            } else {
-                "Tu descanso está alineado con tu necesidad biológica. Mantén la regularidad de horario para afianzar el ritmo circadiano."
+            tip = when {
+                snapshot.dayRestMode == DayRestMode.ILLNESS ->
+                    "Acuéstate temprano hoy y evita pantallas al menos 45 min antes de dormir para facilitar la recuperación inmunitaria."
+                debtMin > 45 ->
+                    "Arrastras $debtFormatted de deuda en los últimos 7 días. Se ha adelantado tu hora sugerida para ir compensando sin alterar tu ritmo circadiano."
+                debtMin > 15 ->
+                    "Tienes $debtFormatted de déficit acumulado. Adelantar unos minutos la hora de dormir ayudará a consolidar sueño profundo."
+                else ->
+                    "Tu descanso está equilibrado con tu necesidad biológica. Mantén horarios estables al acostarte y despertar."
             }
         )
 
@@ -196,7 +219,7 @@ object CoachHeuristicEngine {
             QuickFaqItem(
                 id = "bedtime",
                 question = "¿A qué hora debo acostarme hoy?",
-                answer = "Tu necesidad total para esta noche es de ${needH}h ${needM}m${if (debtMin > 0) " (incluye ${debtMin}m de deuda)" else ""}. Para despertar descansado a tu hora habitual, acuéstate a las ${snapshot.targetBedtime}. Cena antes de las ${snapshot.dinnerCutoffTime} para evitar picos de FC nocturna."
+                answer = "Tu necesidad total para esta noche es de $needFormatted${if (debtMin > 0) " (incluye $debtFormatted de deuda)" else ""}. Para despertar descansado a tu hora habitual, acuéstate alrededor de las ${snapshot.targetBedtime}. Cena antes de las ${snapshot.dinnerCutoffTime} para facilitar una FC nocturna baja."
             ),
             QuickFaqItem(
                 id = "intensity",

@@ -2,19 +2,20 @@ package com.salud.personal.ui.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.salud.personal.R
 
 /**
- * Destinos de la navegación principal de 4 pestañas con soporte i18n bilingüe.
+ * Destinos de la navegación principal de 4 pestañas centrada en Salud y Descanso:
+ * Hoy | Descanso | Actividad | Tendencias
  */
 enum class TopLevelDestination(
     val route: String,
@@ -30,26 +31,26 @@ enum class TopLevelDestination(
         selectedIcon = Icons.Filled.Today,
         unselectedIcon = Icons.Outlined.Today
     ),
+    DESCANSO(
+        route = "descanso",
+        label = "Descanso",
+        labelRes = R.string.nav_rest,
+        selectedIcon = Icons.Filled.Bedtime,
+        unselectedIcon = Icons.Outlined.Bedtime
+    ),
     ENTRENAMIENTO(
         route = "entrenamiento",
-        label = "Entreno",
-        labelRes = R.string.nav_workout,
-        selectedIcon = Icons.Filled.FitnessCenter,
-        unselectedIcon = Icons.Outlined.FitnessCenter
+        label = "Actividad",
+        labelRes = R.string.nav_activity,
+        selectedIcon = Icons.AutoMirrored.Filled.DirectionsWalk,
+        unselectedIcon = Icons.AutoMirrored.Outlined.DirectionsWalk
     ),
     PROGRESO(
         route = "progreso",
-        label = "Progreso",
-        labelRes = R.string.nav_progress,
+        label = "Tendencias",
+        labelRes = R.string.nav_trends,
         selectedIcon = Icons.AutoMirrored.Filled.ShowChart,
         unselectedIcon = Icons.AutoMirrored.Outlined.ShowChart
-    ),
-    COACH(
-        route = "coach",
-        label = "Coach",
-        labelRes = R.string.nav_coach,
-        selectedIcon = Icons.Filled.Psychology,
-        unselectedIcon = Icons.Outlined.Psychology
     );
 
     companion object {

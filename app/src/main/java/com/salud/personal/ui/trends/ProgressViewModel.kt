@@ -5,14 +5,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.salud.personal.data.local.dao.DailyActivityDao
 import com.salud.personal.data.local.dao.DailyCheckInDao
+import com.salud.personal.data.local.dao.NightlyVitalsDao
 import com.salud.personal.data.local.dao.SleepSessionDao
 import com.salud.personal.data.local.dao.WorkoutDao
 import com.salud.personal.data.local.entity.DailyActivityEntity
 import com.salud.personal.data.local.entity.DailyCheckInEntity
+import com.salud.personal.data.local.entity.NightlyVitalsEntity
 import com.salud.personal.data.local.entity.SleepSessionEntity
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
 import com.salud.personal.data.repository.WeightRepository
 import com.salud.personal.domain.model.WeightMeasurement
+import com.salud.personal.domain.sleep.SleepDebtCalculator
 import com.salud.personal.domain.trends.TrendsCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,7 +65,8 @@ private data class RawTrendsData(
     val weights: List<WeightMeasurement>,
     val checkIns: List<DailyCheckInEntity>,
     val activities: List<DailyActivityEntity>,
-    val sleepSessions: List<SleepSessionEntity>
+    val sleepSessions: List<SleepSessionEntity>,
+    val nightlyVitals: List<NightlyVitalsEntity> = emptyList()
 )
 
 class ProgressViewModel(
@@ -70,7 +74,8 @@ class ProgressViewModel(
     private val weightRepository: WeightRepository,
     private val dailyCheckInDao: DailyCheckInDao? = null,
     private val dailyActivityDao: DailyActivityDao? = null,
-    private val sleepSessionDao: SleepSessionDao? = null
+    private val sleepSessionDao: SleepSessionDao? = null,
+    private val nightlyVitalsDao: NightlyVitalsDao? = null
 ) : ViewModel() {
 
     private val oneHundredEightyDaysAgo: Instant
@@ -79,6 +84,7 @@ class ProgressViewModel(
     private val checkInsFlow = dailyCheckInDao?.getAllCheckIns() ?: flowOf(emptyList())
     private val activitiesFlow = dailyActivityDao?.getAllDailyActivitiesFlow() ?: flowOf(emptyList())
     private val sleepFlow = sleepSessionDao?.getAllSleep() ?: flowOf(emptyList())
+    private val vitalsFlow = nightlyVitalsDao?.getAll() ?: flowOf(emptyList())
 
     private val _selectedPeriod = MutableStateFlow(ProgressPeriod.LAST_7_DAYS)
     val selectedPeriod: StateFlow<ProgressPeriod> = _selectedPeriod.asStateFlow()
@@ -92,9 +98,18 @@ class ProgressViewModel(
         weightRepository.allMeasurements,
         checkInsFlow,
         activitiesFlow,
-        sleepFlow
-    ) { workouts, allWeights, checkIns, activities, sleepSessions ->
-        RawTrendsData(workouts, allWeights, checkIns, activities, sleepSessions)
+        sleepFlow,
+        vitalsFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        RawTrendsData(
+            workouts = values[0] as List<WorkoutSessionEntity>,
+            weights = values[1] as List<WeightMeasurement>,
+            checkIns = values[2] as List<DailyCheckInEntity>,
+            activities = values[3] as List<DailyActivityEntity>,
+            sleepSessions = values[4] as List<SleepSessionEntity>,
+            nightlyVitals = values[5] as List<NightlyVitalsEntity>
+        )
     }
 
     val uiState: StateFlow<ProgressUiState> = combine(
@@ -106,6 +121,7 @@ class ProgressViewModel(
         val checkIns = data.checkIns
         val activities = data.activities
         val sleepSessions = data.sleepSessions
+        val nightlyVitals = data.nightlyVitals
 
         val now = Instant.now()
         val today = LocalDate.now()
@@ -148,11 +164,15 @@ class ProgressViewModel(
         }
         val weightTrend = TrendsCalculator.calculateExponentialTrendWeight(weightPoints, alpha = 0.10)
 
-        // 2. Historial FC en reposo para el periodo seleccionado
+        // 2. Historial FC en reposo para el periodo seleccionado (priorizando RHR nocturna de NightlyVitals)
         val rhrStartDate = today.minusDays(period.days.toLong())
-        val rhrPoints = checkIns
-            .filter { it.date >= rhrStartDate && it.restingHeartRate != null }
-            .map { TrendsCalculator.DailyRhrPoint(it.date, it.restingHeartRate!!) }
+        val vitalsByDate = nightlyVitals.associateBy { it.date }
+        val checkInRhrByDate = checkIns.filter { it.restingHeartRate != null }.associate { it.date to it.restingHeartRate!! }
+        val combinedDates = (vitalsByDate.keys + checkInRhrByDate.keys).filter { it >= rhrStartDate }.sorted()
+        val rhrPoints = combinedDates.mapNotNull { d ->
+            val rhrVal = vitalsByDate[d]?.restingHeartRateBpm ?: checkInRhrByDate[d]
+            rhrVal?.let { TrendsCalculator.DailyRhrPoint(d, it) }
+        }
         val rhrTrend = TrendsCalculator.calculateRhrTrend(rhrPoints)
 
         // 3. Comparador según periodo seleccionado (7d vs 7d, 30d vs 30d, 90d vs 90d)
@@ -180,11 +200,20 @@ class ProgressViewModel(
             d != null && d in prevDateRange
         }.map { it.steps }
 
-        val curSleep = sleepSessions.filter { it.date in curDateRange }.map { it.totalSleepMinutes }
-        val prevSleep = sleepSessions.filter { it.date in prevDateRange }.map { it.totalSleepMinutes }
+        // Excluir siestas (<180m) del promedio de sueño nocturno
+        val curSleep = sleepSessions.filter {
+            it.date in curDateRange && it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES
+        }.map { it.totalSleepMinutes }
+        val prevSleep = sleepSessions.filter {
+            it.date in prevDateRange && it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES
+        }.map { it.totalSleepMinutes }
 
-        val curRhrs = checkIns.filter { it.date in curDateRange && it.restingHeartRate != null }.map { it.restingHeartRate!! }
-        val prevRhrs = checkIns.filter { it.date in prevDateRange && it.restingHeartRate != null }.map { it.restingHeartRate!! }
+        val curRhrs = curDateRange.let { range ->
+            combinedDates.filter { it in range }.mapNotNull { d -> vitalsByDate[d]?.restingHeartRateBpm ?: checkInRhrByDate[d] }
+        }
+        val prevRhrs = prevDateRange.let { range ->
+            (vitalsByDate.keys + checkInRhrByDate.keys).filter { it in range }.mapNotNull { d -> vitalsByDate[d]?.restingHeartRateBpm ?: checkInRhrByDate[d] }
+        }
 
         val periodComp = TrendsCalculator.calculateWeeklyComparison(
             currentWeekTrimp = curPeriodTrimp,
@@ -221,10 +250,11 @@ class ProgressViewModelFactory(
     private val weightRepository: WeightRepository,
     private val dailyCheckInDao: DailyCheckInDao? = null,
     private val dailyActivityDao: DailyActivityDao? = null,
-    private val sleepSessionDao: SleepSessionDao? = null
+    private val sleepSessionDao: SleepSessionDao? = null,
+    private val nightlyVitalsDao: NightlyVitalsDao? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return ProgressViewModel(workoutDao, weightRepository, dailyCheckInDao, dailyActivityDao, sleepSessionDao) as T
+        return ProgressViewModel(workoutDao, weightRepository, dailyCheckInDao, dailyActivityDao, sleepSessionDao, nightlyVitalsDao) as T
     }
 }

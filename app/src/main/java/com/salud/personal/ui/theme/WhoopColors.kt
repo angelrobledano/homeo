@@ -9,50 +9,50 @@ import androidx.compose.ui.graphics.Color
 object WhoopColors {
     // Backgrounds
     val Background = Color(0xFF0A0B0D)
-    val Surface = Color(0xFF131519)
-    val SurfaceElevated = Color(0xFF1C1F26)
-    val SurfaceBright = Color(0xFF252830)
+    val Surface = Color(0xFF12151C)
+    val SurfaceElevated = Color(0xFF1B1F29)
+    val SurfaceBright = Color(0xFF242936)
 
     // On-surface (WCAG AA Compliant contrast against Background #0A0B0D)
-    val OnSurface = Color(0xFFF0F0F2)
-    val OnSurfaceSecondary = Color(0xFF9EA2AC)
-    val OnSurfaceTertiary = Color(0xFF8E929B)
+    val OnSurface = Color(0xFFF0F2F5)
+    val OnSurfaceSecondary = Color(0xFFA2A8B4)
+    val OnSurfaceTertiary = Color(0xFF8B929E)
 
-    // Strain / Esfuerzo (cyan deportivo)
-    val Strain = Color(0xFF00E5FF)
-    val StrainDim = Color(0xFF00798A)
-    val StrainTrack = Color(0xFF1A2A2E)
+    // Activity / Strain (calm sky blue instead of electric neon cyan)
+    val Strain = Color(0xFF38BDF8)
+    val StrainDim = Color(0xFF0284C7)
+    val StrainTrack = Color(0xFF182633)
 
-    // Recovery / Recuperación (tricolor)
-    val RecoveryHigh = Color(0xFF00E676)     // Verde esmeralda ≥67%
-    val RecoveryMedium = Color(0xFFFFB300)   // Ámbar 34-66%
-    val RecoveryLow = Color(0xFFFF5252)      // Rojo <34%
+    // Recovery / Homeostasis (organic emerald/sage, warm amber, soft coral)
+    val RecoveryHigh = Color(0xFF34D399)     // Verde salvia/esmeralda >=67%
+    val RecoveryMedium = Color(0xFFFBBF24)   // Ámbar cálido 34-66%
+    val RecoveryLow = Color(0xFFF87171)      // Coral suave <34%
 
-    // Sleep / Sueño
-    val Sleep = Color(0xFF7C4DFF)
-    val SleepDim = Color(0xFF4A2E99)
-    val SleepTrack = Color(0xFF1A1528)
+    // Sleep / Rest (serene indigo & soft lavender)
+    val Sleep = Color(0xFF818CF8)
+    val SleepDim = Color(0xFF4338CA)
+    val SleepTrack = Color(0xFF19192D)
 
     // Sleep Stages
-    val SleepDeep = Color(0xFF4338CA)
-    val SleepRem = Color(0xFFA855F7)
+    val SleepDeep = Color(0xFF4F46E5)
+    val SleepRem = Color(0xFFA78BFA)
     val SleepLight = Color(0xFF38BDF8)
-    val SleepAwake = Color(0xFFF59E0B)
+    val SleepAwake = Color(0xFFFBBF24)
 
     // Cardiovascular Zones
     val Zone1Recovery = Color(0xFF38BDF8)
-    val Zone2Aerobic = Color(0xFF10B981)
-    val Zone3Tempo = Color(0xFFF59E0B)
-    val Zone4Threshold = Color(0xFFF97316)
-    val Zone5Peak = Color(0xFFEF4444)
+    val Zone2Aerobic = Color(0xFF34D399)
+    val Zone3Tempo = Color(0xFFFBBF24)
+    val Zone4Threshold = Color(0xFFFB923C)
+    val Zone5Peak = Color(0xFFF87171)
 
     // Functional
-    val Error = Color(0xFFFF5252)
-    val ErrorContainer = Color(0xFF3D1515)
-    val Warning = Color(0xFFFFB300)
-    val Success = Color(0xFF00E676)
-    val Outline = Color(0xFF2A2D35)
-    val OutlineVariant = Color(0xFF1E2128)
+    val Error = Color(0xFFF87171)
+    val ErrorContainer = Color(0xFF3B191B)
+    val Warning = Color(0xFFFBBF24)
+    val Success = Color(0xFF34D399)
+    val Outline = Color(0xFF282D38)
+    val OutlineVariant = Color(0xFF1D212B)
 
     // Weight / Peso
     val Weight = Color(0xFF42A5F5)

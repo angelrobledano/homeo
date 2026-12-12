@@ -144,7 +144,7 @@ fun ProgressScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "TENDENCIAS DE RENDIMIENTO",
+                text = "TENDENCIAS DE SALUD Y DESCANSO",
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
                 fontWeight = FontWeight.Bold,
                 color = WhoopColors.OnSurfaceSecondary
@@ -230,7 +230,21 @@ fun ProgressScreen(
         // 1. Comparador temporal (7d, 30d, 90d según periodo seleccionado)
         WeeklyComparisonCard(comparison = weeklyComparison, period = selectedPeriod)
 
-        // 2. Tarjeta de Equilibrio de Entrenamiento (ACWR Intuitivo)
+        // 2. Historial de FC en reposo nocturna (indicador clave de descanso y salud)
+        RhrTrendCard(rhrTrend = rhrTrend, period = selectedPeriod)
+
+        // 3. Impacto de Hábitos en tu Descanso y Recuperación
+        HabitInsightsSection(insights = habitInsights)
+
+        // 4. Trend Weight (Línea de tendencia de peso sin fluctuaciones de agua)
+        TrendWeightCard(
+            weightTrend = weightTrend,
+            recentWeights = validWeights,
+            movingAverages = computedMa,
+            period = selectedPeriod
+        )
+
+        // 5. Equilibrio de Actividad (ACWR)
         EasySpotlightCard(
             spotlightAccent = acwrColor,
             modifier = Modifier.fillMaxWidth()
@@ -485,19 +499,7 @@ fun ProgressScreen(
             }
         }
 
-        // 4. Historial de FC en reposo según periodo con línea base
-        RhrTrendCard(rhrTrend = rhrTrend, period = selectedPeriod)
-
-        // 5. Trend Weight (Línea de tendencia de peso sin fluctuaciones de agua)
-        TrendWeightCard(
-            weightTrend = weightTrend,
-            recentWeights = validWeights,
-            movingAverages = computedMa,
-            period = selectedPeriod
-        )
-
-        // 6. Impacto de Hábitos en tu Recuperación (WHOOP Journal Insights)
-        HabitInsightsSection(insights = habitInsights)
+        Spacer(modifier = Modifier.height(96.dp))
     }
 }
 

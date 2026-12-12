@@ -6,17 +6,21 @@ import androidx.lifecycle.viewModelScope
 import com.salud.personal.data.local.dao.DailyActivityDao
 import com.salud.personal.data.local.dao.DailyCheckInDao
 import com.salud.personal.data.local.dao.HeartRateDao
+import com.salud.personal.data.local.dao.NightlyVitalsDao
 import com.salud.personal.data.local.dao.SleepSessionDao
 import com.salud.personal.data.local.dao.WorkoutDao
 import com.salud.personal.data.local.entity.DailyCheckInEntity
+import com.salud.personal.data.local.entity.NightlyVitalsEntity
 import com.salud.personal.data.local.entity.SleepSessionEntity
 import com.salud.personal.data.repository.WeightRepository
 import com.salud.personal.domain.coach.UserHealthSnapshot
+import com.salud.personal.domain.habits.HabitCorrelationCalculator
+import com.salud.personal.domain.model.DayRestMode
 import com.salud.personal.domain.recovery.RecoveryCalculator
-import com.salud.personal.domain.sleep.SleepAnalysisCalculator
 import com.salud.personal.domain.sleep.SleepDebtCalculator
 import com.salud.personal.domain.strain.StrainTargetCalculator
 import com.salud.personal.domain.trends.TrendsCalculator
+import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +31,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import com.salud.personal.domain.habits.HabitCorrelationCalculator
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
@@ -37,7 +40,8 @@ class CoachViewModel(
     heartRateDao: HeartRateDao,
     weightRepository: WeightRepository,
     dailyCheckInDao: DailyCheckInDao? = null,
-    sleepSessionDao: SleepSessionDao? = null
+    sleepSessionDao: SleepSessionDao? = null,
+    nightlyVitalsDao: NightlyVitalsDao? = null
 ) : ViewModel() {
 
     private val sevenDaysAgo: Instant
@@ -64,15 +68,33 @@ class CoachViewModel(
         RecoveryInputs(checkIn, sleep, recentSleeps, allCheckIns, allSleeps)
     }
 
+    private val vitalsFlow: Flow<List<NightlyVitalsEntity>> =
+        nightlyVitalsDao?.observeRecent(30) ?: flowOf(emptyList())
+
     val snapshot: StateFlow<UserHealthSnapshot> = combine(
         dailyActivityDao.getRecentActivities(1),
         workoutDao.getWorkoutsSince(twentyEightDaysAgo),
-        heartRateDao.getLatestSample(),
+        heartRateDao.getAllSamples(),
         weightRepository.allMeasurements,
-        recoveryInputsFlow
-    ) { activities, workouts28d, latestHr, weights, recoveryInputs ->
+        recoveryInputsFlow,
+        vitalsFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val activities = values[0] as List<com.salud.personal.data.local.entity.DailyActivityEntity>
+        @Suppress("UNCHECKED_CAST")
+        val workouts28d = values[1] as List<com.salud.personal.data.local.entity.WorkoutSessionEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allHrSamples = values[2] as List<com.salud.personal.data.local.entity.HeartRateSampleEntity>
+        @Suppress("UNCHECKED_CAST")
+        val weights = values[3] as List<com.salud.personal.domain.model.WeightMeasurement>
+        val recoveryInputs = values[4] as RecoveryInputs
+        @Suppress("UNCHECKED_CAST")
+        val allVitals = values[5] as List<NightlyVitalsEntity>
+
         val checkIn = recoveryInputs.checkIn
         val sleepSession = recoveryInputs.sleepSession
+        val today = LocalDate.now()
+        val todayVitals = allVitals.firstOrNull { it.date == today } ?: allVitals.firstOrNull()
         val steps = activities.firstOrNull()?.steps ?: 0
         val workouts7d = workouts28d.filter { it.startTime >= sevenDaysAgo }
         val trimp7d = workouts7d.sumOf { (it.trimp ?: 0.0) }
@@ -80,12 +102,10 @@ class CoachViewModel(
         val lastWorkout = workouts28d.maxByOrNull { it.startTime }
 
         val zoneId = ZoneId.systemDefault()
-        val today = LocalDate.now()
         val todayWorkouts = workouts28d.filter { it.startTime.atZone(zoneId).toLocalDate() == today }
         val todayTrimp = todayWorkouts.sumOf { it.trimp ?: 0.0 }
         val currentDayStrain = StrainTargetCalculator.calculateDayStrain(steps, todayTrimp)
 
-        // Cálculo riguroso de ACWR considerando días reales de historial disponibles
         val earliestWorkout = workouts28d.minByOrNull { it.startTime }
         val daysSpan = earliestWorkout?.let {
             Duration.between(it.startTime, Instant.now()).toDays().toInt().coerceIn(1, 28)
@@ -96,46 +116,60 @@ class CoachViewModel(
             historyDaysAvailable = daysSpan
         )
 
-        // FC en reposo: prioridad al check-in matutino o muestra de reposo más reciente
-        val rhr = checkIn?.restingHeartRate ?: latestHr?.bpm
-        val baselineRhr = checkIn?.restingHeartRate ?: 50
+        // FC en reposo nocturna real:
+        // 1) RestingHeartRateRecord de Health Connect, 2) percentil 10 nocturno durante sueño, 3) check-in matutino.
+        // Nunca contaminar con pulso diurno ni comparar contra un 50 fijo.
+        val nocturnalHrAnalysis = if (sleepSession != null && allHrSamples.isNotEmpty()) {
+            NocturnalHeartRateAnalyzer.analyze(sleepSession.startTime, sleepSession.endTime, allHrSamples)
+        } else null
 
-        // Weight delta over 7 days if available
+        val rhr = todayVitals?.restingHeartRateBpm
+            ?: nocturnalHrAnalysis?.nocturnalRhrBpm
+            ?: checkIn?.restingHeartRate
+
+        val rhrHistory = (allVitals.mapNotNull { it.restingHeartRateBpm } +
+            recoveryInputs.allCheckIns.mapNotNull { it.restingHeartRate })
+            .filter { it in 35..120 }
+
+        val baselineRhr = when {
+            rhrHistory.size >= 3 -> rhrHistory.average().roundToInt()
+            rhr != null -> rhr
+            else -> null
+        }
+
         val weightDelta = if (weights.size >= 2) {
             val latest = weights.first().weightKg
             val oldest = weights.last().weightKg
             kotlin.math.round((latest - oldest) * 10.0) / 10.0
         } else null
 
-        // Real sleep from watch if synced, otherwise checkIn sleep, otherwise 7.5h default
         val actualSleepHours = sleepSession?.totalSleepMinutes?.let {
             kotlin.math.round((it / 60.0) * 10.0) / 10.0
         } ?: checkIn?.sleepHours ?: 7.5
 
-        // Calculate recovery: check-in first if submitted, otherwise heuristic baseline
-        val clampedRecovery = if (checkIn != null) {
-            checkIn.calculatedRecoveryScore ?: RecoveryCalculator.calculateRecovery(
-                currentRhr = rhr ?: 50,
-                baselineRhr = baselineRhr,
+        val clampedRecovery = if (checkIn != null && checkIn.calculatedRecoveryScore != null) {
+            checkIn.calculatedRecoveryScore
+        } else if (checkIn != null) {
+            RecoveryCalculator.calculateRecovery(
+                currentRhr = rhr ?: 55,
+                baselineRhr = baselineRhr ?: (rhr ?: 55),
                 sleepHours = actualSleepHours,
                 subjectiveRating = checkIn.readinessRating
             ).score
         } else {
             var recovery = 78
-            if (rhr != null) {
+            if (rhr != null && baselineRhr != null) {
                 val diff = rhr - baselineRhr
                 if (diff <= 0) recovery += 6
-                else if (diff > 5) recovery -= (diff * 2).coerceAtMost(16)
+                else if (diff > 4) recovery -= (diff * 2).coerceAtMost(16)
             }
             if (actualSleepHours < 6.0) {
                 recovery -= 12
             } else if (actualSleepHours >= 8.0) {
                 recovery += 5
             }
-            if (trimp7d > 450.0) {
-                recovery -= 15
-            } else if (trimp7d > 250.0) {
-                recovery -= 5
+            if (acwrResult.riskCategory == TrendsCalculator.AcwrRiskCategory.VERY_HIGH_RISK) {
+                recovery -= 10
             }
             recovery.coerceIn(20, 98)
         }
@@ -190,7 +224,11 @@ class CoachViewModel(
             targetBedtime = bedtimeFormatted,
             caffeineCutoffTime = "16:00",
             dinnerCutoffTime = "21:00",
-            habitInsights = habitInsights
+            habitInsights = habitInsights,
+            dayRestMode = DayRestMode.fromStorageKey(checkIn?.restMode),
+            hrvRmssdMs = todayVitals?.hrvRmssdMs,
+            spo2AvgPct = todayVitals?.spo2AvgPct,
+            respiratoryRateRpm = todayVitals?.respiratoryRateRpm
         )
     }.stateIn(
         scope = viewModelScope,
@@ -214,7 +252,8 @@ class CoachViewModelFactory(
     private val heartRateDao: HeartRateDao,
     private val weightRepository: WeightRepository,
     private val dailyCheckInDao: DailyCheckInDao? = null,
-    private val sleepSessionDao: SleepSessionDao? = null
+    private val sleepSessionDao: SleepSessionDao? = null,
+    private val nightlyVitalsDao: NightlyVitalsDao? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -224,7 +263,8 @@ class CoachViewModelFactory(
             heartRateDao,
             weightRepository,
             dailyCheckInDao,
-            sleepSessionDao
+            sleepSessionDao,
+            nightlyVitalsDao
         ) as T
     }
 }

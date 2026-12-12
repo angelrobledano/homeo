@@ -57,5 +57,8 @@ data class DailyCheckInEntity(
     val supplements: Boolean = false,
 
     @ColumnInfo(name = "screenBeforeBed", defaultValue = "0")
-    val screenBeforeBed: Boolean = false
+    val screenBeforeBed: Boolean = false,
+
+    @ColumnInfo(name = "restMode", defaultValue = "'NORMAL'")
+    val restMode: String = "NORMAL"
 )

@@ -22,9 +22,25 @@
 
     <!-- Navigation -->
     <string name="nav_today">Today</string>
+    <string name="nav_rest">Rest</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_trends">Trends</string>
     <string name="nav_workout">Workout</string>
     <string name="nav_progress">Progress</string>
     <string name="nav_coach">Coach</string>
+
+    <!-- Rest Modes & Nightly Vitals -->
+    <string name="rest_mode_normal">Balance</string>
+    <string name="rest_mode_rest">Rest Day</string>
+    <string name="rest_mode_illness">Recovery Care</string>
+    <string name="rest_mode_banner_rest">Rest day active: activity targets paused to prioritize recovery.</string>
+    <string name="rest_mode_banner_illness">Recovery care active: prioritize full rest, hydration, and early sleep.</string>
+    <string name="sleep_hypnogram_title">CHRONOLOGICAL HYPNOGRAM</string>
+    <string name="sleep_hypnogram_fallback">Total stage distribution (timestamps unavailable)</string>
+    <string name="sleep_nocturnal_hr_title">NOCTURNAL HEART RATE</string>
+    <string name="sleep_circadian_title">CIRCADIAN REGULARITY</string>
+    <string name="sleep_nap_badge">+%1$dm nap</string>
+    <string name="load_calibrating">Calibrating Baseline</string>
 
     <!-- Dashboard / Today Tab -->
     <string name="dash_day_status">DAILY STATUS</string>

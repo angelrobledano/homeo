@@ -267,4 +267,83 @@ class HealthConnectManagerTest {
         assertEquals(3604, aggregated[0].steps)
         assertEquals("Amazfit GTR 3", aggregated[0].sourceDevice)
     }
+
+    @Test
+    fun sleepSessionMerger_napDoesNotOverwriteMainNight() {
+        val date = LocalDate.of(2026, 12, 10)
+        val nightStart = Instant.parse("2026-12-09T23:00:00Z")
+        val existingNight = com.salud.personal.data.local.entity.SleepSessionEntity(
+            date = date,
+            startTime = nightStart,
+            endTime = nightStart.plusSeconds(480 * 60L),
+            deepSleepMinutes = 100,
+            lightSleepMinutes = 280,
+            remSleepMinutes = 100,
+            awakeMinutes = 20,
+            totalSleepMinutes = 480,
+            sleepEfficiencyScore = 95,
+            stagesJson = "100,200,D"
+        )
+
+        val afternoonNap = com.salud.personal.data.local.entity.SleepSessionEntity(
+            date = date,
+            startTime = Instant.parse("2026-12-10T15:00:00Z"),
+            endTime = Instant.parse("2026-12-10T15:45:00Z"),
+            deepSleepMinutes = 10,
+            lightSleepMinutes = 35,
+            remSleepMinutes = 0,
+            awakeMinutes = 5,
+            totalSleepMinutes = 45,
+            sleepEfficiencyScore = 90
+        )
+
+        val merged = SleepSessionMerger.mergeForDate(existingNight, listOf(afternoonNap))
+        assertEquals(480, merged?.totalSleepMinutes)
+        assertEquals(45, merged?.napMinutes)
+        assertEquals("100,200,D", merged?.stagesJson)
+    }
+
+    @Test
+    fun sleepSessionMerger_batchWithNightAndNap_keepsNightAndAccumulatesNap() {
+        val date = LocalDate.of(2026, 12, 10)
+        val night = com.salud.personal.data.local.entity.SleepSessionEntity(
+            date = date,
+            startTime = Instant.parse("2026-12-09T23:30:00Z"),
+            endTime = Instant.parse("2026-12-10T07:00:00Z"),
+            deepSleepMinutes = 90,
+            lightSleepMinutes = 260,
+            remSleepMinutes = 100,
+            awakeMinutes = 15,
+            totalSleepMinutes = 450,
+            sleepEfficiencyScore = 94
+        )
+        val nap = com.salud.personal.data.local.entity.SleepSessionEntity(
+            date = date,
+            startTime = Instant.parse("2026-12-10T15:00:00Z"),
+            endTime = Instant.parse("2026-12-10T15:35:00Z"),
+            deepSleepMinutes = 5,
+            lightSleepMinutes = 30,
+            remSleepMinutes = 0,
+            awakeMinutes = 2,
+            totalSleepMinutes = 35,
+            sleepEfficiencyScore = 92
+        )
+
+        val merged = SleepSessionMerger.mergeForDate(null, listOf(nap, night))
+        assertEquals(450, merged?.totalSleepMinutes)
+        assertEquals(35, merged?.napMinutes)
+    }
+
+    @Test
+    fun permissions_containsNightlyVitalsRecords() {
+        val hrv = HealthPermission.getReadPermission(androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord::class)
+        val spo2 = HealthPermission.getReadPermission(androidx.health.connect.client.records.OxygenSaturationRecord::class)
+        val resp = HealthPermission.getReadPermission(androidx.health.connect.client.records.RespiratoryRateRecord::class)
+        val rhr = HealthPermission.getReadPermission(androidx.health.connect.client.records.RestingHeartRateRecord::class)
+
+        assertTrue(hrv.contains("HEART_RATE_VARIABILITY"))
+        assertTrue(spo2.contains("OXYGEN_SATURATION"))
+        assertTrue(resp.contains("RESPIRATORY_RATE"))
+        assertTrue(rhr.contains("RESTING_HEART_RATE"))
+    }
 }

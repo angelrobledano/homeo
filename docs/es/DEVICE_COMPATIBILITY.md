@@ -45,8 +45,8 @@ Este documento detalla la información técnica sobre dispositivos compatibles, 
 
 #### Arquitectura de Integración
 - Utiliza el SDK oficial de Android Jetpack Health Connect (`androidx.health.connect:connect-client:1.1.0-alpha11`).
-- Lee registros de tipo `WeightRecord` y `BodyFatRecord` generados por la aplicación compañera del fabricante.
-- El filtro de ingesta biológica descarta lecturas anómalas (< 35 kg o > 250 kg) para impedir que pisadas involuntarias o taras de calibración corrompan las curvas de tendencia.
+- Lee registros `WeightRecord` y `BodyFatRecord` generados por la aplicación de báscula, así como `SleepSessionRecord` (con tramos horarios del hipnograma y separación entre noche principal y siestas con umbral de 180 min), `StepsRecord`, `HeartRateRecord`, `RestingHeartRateRecord`, `HeartRateVariabilityRmssdRecord`, `OxygenSaturationRecord`, `RespiratoryRateRecord` y `ExerciseSessionRecord`.
+- El filtro de ingesta biológica descarta lecturas anómalas de peso (< 35 kg o > 250 kg) para impedir que pisadas involuntarias o taras de calibración corrompan las curvas de tendencia.
 
 #### Ventana de Deduplicación
 - Los registros de Health Connect separados por menos de 3 minutos de una medición local existente en Room se comparan: si el peso coincide dentro de $\pm 0.05$ kg, la inserción duplicada se cancela.

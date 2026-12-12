@@ -23,7 +23,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.salud.personal.data.local.AppDatabase
 import com.salud.personal.data.local.entity.DailyCheckInEntity
+import com.salud.personal.domain.model.DayRestMode
 import com.salud.personal.domain.recovery.RecoveryCalculator
+import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import com.salud.personal.ui.activity.ActivityDetailScreen
 import com.salud.personal.ui.calendar.CalendarScreen
 import com.salud.personal.ui.calendar.CalendarViewModel
@@ -41,6 +43,7 @@ import com.salud.personal.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun MainNavHost(
@@ -127,6 +130,9 @@ fun MainNavHost(
             val allCheckIns by (database?.dailyCheckInDao()?.getAllCheckIns() ?: flowOf(emptyList())).collectAsState(emptyList())
             val allWeights by (database?.weightDao()?.observeAll() ?: flowOf(emptyList())).collectAsState(emptyList())
             val allSleeps by (database?.sleepSessionDao()?.getAllSleep() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val allNightlyVitals by (database?.nightlyVitalsDao()?.getAll() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val todayNightlyVitals = allNightlyVitals.firstOrNull { it.date == LocalDate.now() } ?: allNightlyVitals.firstOrNull()
+            val dayRestMode = DayRestMode.fromStorageKey(todayCheckIn?.restMode)
 
             HoyScreen(
                 viewModel = dashboardViewModel,
@@ -134,15 +140,71 @@ fun MainNavHost(
                 onOpenCalendar = { navController.navigate("calendar") },
                 onOpenCheckIn = { navController.navigate("recovery") },
                 onOpenActivityDetail = { navController.navigate("activity_detail") },
-                onOpenSleepDetail = { navController.navigate("sleep_detail") },
-                onOpenWorkouts = { navController.navigate(TopLevelDestination.ENTRENAMIENTO.route) },
+                onOpenSleepDetail = {
+                    navController.navigate(TopLevelDestination.DESCANSO.route) {
+                        popUpTo(TopLevelDestination.HOY.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                onOpenWorkouts = {
+                    navController.navigate(TopLevelDestination.ENTRENAMIENTO.route) {
+                        popUpTo(TopLevelDestination.HOY.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                onOpenCoach = { navController.navigate("coach") },
                 onSync = onSyncHealthConnect,
                 todayCheckIn = todayCheckIn,
                 todayWorkouts = todayWorkouts,
                 todayHrSamples = todayHrSamples,
                 allCheckIns = allCheckIns,
                 allWeights = allWeights,
-                allSleeps = allSleeps
+                allSleeps = allSleeps,
+                todayNightlyVitals = todayNightlyVitals,
+                allNightlyVitals = allNightlyVitals,
+                dayRestMode = dayRestMode,
+                onSelectRestMode = { newMode ->
+                    if (database != null) {
+                        coroutineScope.launch {
+                            val today = LocalDate.now()
+                            val existing = database.dailyCheckInDao().getCheckInForDate(today)
+                            val updated = existing?.copy(restMode = newMode.storageKey) ?: DailyCheckInEntity(
+                                date = today,
+                                energyRating = 3,
+                                sleepQualityRating = 3,
+                                muscleSorenessRating = 2,
+                                readinessRating = 3,
+                                sleepHours = allSleeps.firstOrNull { it.date == today }?.let { it.totalSleepMinutes / 60.0 } ?: 7.5,
+                                restingHeartRate = todayNightlyVitals?.restingHeartRateBpm,
+                                calculatedRecoveryScore = null,
+                                restMode = newMode.storageKey
+                            )
+                            database.dailyCheckInDao().insertOrUpdate(updated)
+                        }
+                    }
+                }
+            )
+        }
+        composable(TopLevelDestination.DESCANSO.route) {
+            val dashState by dashboardViewModel.uiState.collectAsState()
+            val recentSleep by (database?.sleepSessionDao()?.getRecentSleep(14) ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val recentWorkouts by (workoutViewModel?.workouts ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val hrSamples by (database?.heartRateDao()?.getAllSamples() ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val allNightlyVitals by (database?.nightlyVitalsDao()?.getAll() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val todayNightlyVitals = allNightlyVitals.firstOrNull { it.date == LocalDate.now() } ?: allNightlyVitals.firstOrNull()
+            val coachSnap = coachViewModel?.snapshot?.collectAsState()?.value
+
+            com.salud.personal.ui.sleep.SleepDetailScreen(
+                todaySleep = dashState.todaySleep,
+                recentSleep = recentSleep,
+                recentWorkouts = recentWorkouts,
+                hrSamples = hrSamples,
+                todayNightlyVitals = todayNightlyVitals,
+                coachSnapshot = coachSnap,
+                onOpenCoach = { navController.navigate("coach") },
+                onBack = null
             )
         }
         composable(TopLevelDestination.ENTRENAMIENTO.route) {
@@ -198,10 +260,13 @@ fun MainNavHost(
                 )
             }
         }
-        composable(TopLevelDestination.COACH.route) {
+        composable("coach") {
             if (coachViewModel != null) {
                 val snapshot by coachViewModel.snapshot.collectAsState()
-                com.salud.personal.ui.coach.CoachScreen(snapshot = snapshot)
+                com.salud.personal.ui.coach.CoachScreen(
+                    snapshot = snapshot,
+                    onBack = { navController.popBackStack() }
+                )
             } else {
                 val defaultSnapshot = com.salud.personal.domain.coach.UserHealthSnapshot(
                     stepsToday = 0,
@@ -212,22 +277,50 @@ fun MainNavHost(
                     lastWorkoutType = null,
                     weightTrendKgDelta = null
                 )
-                com.salud.personal.ui.coach.CoachScreen(snapshot = defaultSnapshot)
+                com.salud.personal.ui.coach.CoachScreen(
+                    snapshot = defaultSnapshot,
+                    onBack = { navController.popBackStack() }
+                )
             }
         }
         composable("recovery") {
             val dashState by dashboardViewModel.uiState.collectAsState()
-            val rhr = dashState.latestHeartRate?.bpm ?: 50
+            val hrSamples by (database?.heartRateDao()?.getAllSamples() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val allCheckIns by (database?.dailyCheckInDao()?.getAllCheckIns() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val allVitals by (database?.nightlyVitalsDao()?.getAll() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val todayVitals = allVitals.firstOrNull { it.date == LocalDate.now() } ?: allVitals.firstOrNull()
+            val todaySleep = dashState.todaySleep
+            val nocturnalHr = remember(todaySleep, hrSamples) {
+                if (todaySleep != null && hrSamples.isNotEmpty()) {
+                    NocturnalHeartRateAnalyzer.analyze(todaySleep.startTime, todaySleep.endTime, hrSamples)?.nocturnalRhrBpm
+                } else null
+            }
+            val rhrHistory = remember(allVitals, allCheckIns) {
+                (allVitals.mapNotNull { it.restingHeartRateBpm } + allCheckIns.mapNotNull { it.restingHeartRate })
+                    .filter { it in 35..120 }
+            }
+            val realRhr = todayVitals?.restingHeartRateBpm ?: nocturnalHr ?: todayCheckIn?.restingHeartRate ?: 55
+            val realBaselineRhr = if (rhrHistory.size >= 3) rhrHistory.average().roundToInt() else realRhr
+            val realSleepHours = todaySleep?.let { kotlin.math.round((it.totalSleepMinutes / 60.0) * 10.0) / 10.0 }
+                ?: todayCheckIn?.sleepHours
+                ?: 7.5
+
             RecoveryScreen(
-                currentRhr = rhr,
-                baselineRhr = 49,
-                sleepHours = 7.5,
+                currentRhr = realRhr,
+                baselineRhr = realBaselineRhr,
+                sleepHours = realSleepHours,
+                initialLateMeal = todayCheckIn?.lateMeal ?: false,
+                initialLateCaffeine = todayCheckIn?.lateCaffeine ?: false,
+                initialAlcohol = todayCheckIn?.alcohol ?: false,
+                initialHighStress = todayCheckIn?.highStress ?: false,
+                initialSupplements = todayCheckIn?.supplements ?: false,
+                initialScreenBeforeBed = todayCheckIn?.screenBeforeBed ?: false,
                 onSaveCheckIn = { energy, sleepQuality, soreness, readiness, lateMeal, lateCaffeine, alcohol, highStress, supplements, screenBeforeBed ->
                     if (database != null) {
                         val score = RecoveryCalculator.calculateRecovery(
-                            currentRhr = rhr,
-                            baselineRhr = 49,
-                            sleepHours = 7.5,
+                            currentRhr = realRhr,
+                            baselineRhr = realBaselineRhr,
+                            sleepHours = realSleepHours,
                             subjectiveRating = readiness
                         ).score
                         coroutineScope.launch {
@@ -238,15 +331,16 @@ fun MainNavHost(
                                     sleepQualityRating = sleepQuality,
                                     muscleSorenessRating = soreness,
                                     readinessRating = readiness,
-                                    sleepHours = 7.5,
-                                    restingHeartRate = rhr,
+                                    sleepHours = realSleepHours,
+                                    restingHeartRate = realRhr,
                                     calculatedRecoveryScore = score,
                                     lateMeal = lateMeal,
                                     lateCaffeine = lateCaffeine,
                                     alcohol = alcohol,
                                     highStress = highStress,
                                     supplements = supplements,
-                                    screenBeforeBed = screenBeforeBed
+                                    screenBeforeBed = screenBeforeBed,
+                                    restMode = todayCheckIn?.restMode ?: DayRestMode.NORMAL.storageKey
                                 )
                             )
                         }
@@ -269,12 +363,21 @@ fun MainNavHost(
         }
         composable("sleep_detail") {
             val dashState by dashboardViewModel.uiState.collectAsState()
-            val recentSleep by (database?.sleepSessionDao()?.getRecentSleep(7) ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val recentSleep by (database?.sleepSessionDao()?.getRecentSleep(14) ?: flowOf(emptyList())).collectAsState(initial = emptyList())
             val recentWorkouts by (workoutViewModel?.workouts ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val hrSamples by (database?.heartRateDao()?.getAllSamples() ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+            val allNightlyVitals by (database?.nightlyVitalsDao()?.getAll() ?: flowOf(emptyList())).collectAsState(emptyList())
+            val todayNightlyVitals = allNightlyVitals.firstOrNull { it.date == LocalDate.now() } ?: allNightlyVitals.firstOrNull()
+            val coachSnap = coachViewModel?.snapshot?.collectAsState()?.value
+
             com.salud.personal.ui.sleep.SleepDetailScreen(
                 todaySleep = dashState.todaySleep,
                 recentSleep = recentSleep,
                 recentWorkouts = recentWorkouts,
+                hrSamples = hrSamples,
+                todayNightlyVitals = todayNightlyVitals,
+                coachSnapshot = coachSnap,
+                onOpenCoach = { navController.navigate("coach") },
                 onBack = { navController.popBackStack() }
             )
         }

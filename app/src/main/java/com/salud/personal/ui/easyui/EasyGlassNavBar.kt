@@ -79,15 +79,21 @@ fun EasyGlassNavBar(
         ) {
             TopLevelDestination.entries.forEach { destination ->
                 val isSelected = currentDestination == destination
+                val accentColor = when (destination) {
+                    TopLevelDestination.DESCANSO -> WhoopColors.Sleep
+                    TopLevelDestination.ENTRENAMIENTO -> WhoopColors.Strain
+                    TopLevelDestination.HOY,
+                    TopLevelDestination.PROGRESO -> WhoopColors.RecoveryHigh
+                }
 
                 val activeColor by animateColorAsState(
-                    targetValue = if (isSelected) WhoopColors.Strain else WhoopColors.OnSurfaceTertiary,
+                    targetValue = if (isSelected) accentColor else WhoopColors.OnSurfaceTertiary,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navColor"
                 )
 
                 val pillBackground = if (isSelected) {
-                    WhoopColors.Strain.copy(alpha = 0.12f)
+                    accentColor.copy(alpha = 0.14f)
                 } else {
                     Color.Transparent
                 }

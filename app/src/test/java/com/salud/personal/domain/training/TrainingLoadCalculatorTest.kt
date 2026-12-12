@@ -45,4 +45,42 @@ class TrainingLoadCalculatorTest {
         assertEquals(TrainingLoadCalculator.LoadLevel.HIGH, TrainingLoadCalculator.evaluateWeeklyLoad(550.0))
         assertEquals(TrainingLoadCalculator.LoadLevel.EXTREME, TrainingLoadCalculator.evaluateWeeklyLoad(700.0))
     }
+
+    @Test
+    fun evaluateRelativeWeeklyLoad_calibratingWhenHistoryUnder14Days() {
+        val result = TrainingLoadCalculator.evaluateRelativeWeeklyLoad(
+            weeklyTrimp = 1879.0,
+            chronicWeeklyAvg = 2562.0,
+            historyDays = 10
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING, result.status)
+    }
+
+    @Test
+    fun evaluateRelativeWeeklyLoad_highAbsoluteTrimpWithinPersonalChronicAvg_returnsRecoveryNotExtreme() {
+        // Matches real user case: 1879 pts vs 2562 pts/wk chronic avg -> 0.73 ratio (no false red overload alarm!)
+        val result = TrainingLoadCalculator.evaluateRelativeWeeklyLoad(
+            weeklyTrimp = 1879.0,
+            chronicWeeklyAvg = 2562.0,
+            historyDays = 28
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.RECOVERY, result.status)
+        assertEquals(0.73, result.ratio, 0.02)
+    }
+
+    @Test
+    fun evaluateRelativeWeeklyLoad_optimalAndOverloadRatios() {
+        assertEquals(
+            TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL,
+            TrainingLoadCalculator.evaluateRelativeWeeklyLoad(500.0, 450.0, 28).status
+        )
+        assertEquals(
+            TrainingLoadCalculator.RelativeLoadStatus.HIGH,
+            TrainingLoadCalculator.evaluateRelativeWeeklyLoad(630.0, 450.0, 28).status
+        )
+        assertEquals(
+            TrainingLoadCalculator.RelativeLoadStatus.EXTREME,
+            TrainingLoadCalculator.evaluateRelativeWeeklyLoad(750.0, 450.0, 28).status
+        )
+    }
 }

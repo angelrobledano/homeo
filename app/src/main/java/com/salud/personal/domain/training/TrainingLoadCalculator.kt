@@ -83,6 +83,72 @@ object TrainingLoadCalculator {
         )
     }
 
+    enum class RelativeLoadStatus(
+        val title: String,
+        val rationale: String
+    ) {
+        CALIBRATING(
+            title = "Calibrando Base",
+            rationale = "Registrando tu capacidad habitual (se requieren 14+ días para evaluar carga relativa sin falsas alarmas)."
+        ),
+        RECOVERY(
+            title = "Descarga / Suave",
+            rationale = "Tu actividad semanal está por debajo de tu media habitual. Favorece la recuperación profunda."
+        ),
+        OPTIMAL(
+            title = "Equilibrio Personal",
+            rationale = "Volumen alineado con tu capacidad de las últimas 4 semanas. Estímulo sostenible."
+        ),
+        HIGH(
+            title = "Carga Elevada",
+            rationale = "Has aumentado un 30–50% respecto a tu media habitual. Cuida las horas de sueño."
+        ),
+        EXTREME(
+            title = "Pico de Carga",
+            rationale = "Superas en >50% tu media habitual de las últimas 4 semanas. Prioriza descanso en los próximos días."
+        )
+    }
+
+    data class RelativeLoadAssessment(
+        val status: RelativeLoadStatus,
+        val ratio: Double,
+        val weeklyTrimp: Double,
+        val chronicWeeklyAvg: Double
+    )
+
+    /**
+     * Evalúa la carga de los últimos 7 días respecto a la línea base crónica individual (ACWR),
+     * evitando falsas alertas rojas en usuarios con buena base cardiovascular.
+     */
+    fun evaluateRelativeWeeklyLoad(
+        weeklyTrimp: Double,
+        chronicWeeklyAvg: Double,
+        historyDays: Int
+    ): RelativeLoadAssessment {
+        if (historyDays < 14 || chronicWeeklyAvg < 10.0) {
+            return RelativeLoadAssessment(
+                status = RelativeLoadStatus.CALIBRATING,
+                ratio = 0.0,
+                weeklyTrimp = weeklyTrimp,
+                chronicWeeklyAvg = chronicWeeklyAvg
+            )
+        }
+        val rawRatio = weeklyTrimp / chronicWeeklyAvg
+        val ratio = kotlin.math.round(rawRatio * 100.0) / 100.0
+        val status = when {
+            ratio < 0.8 -> RelativeLoadStatus.RECOVERY
+            ratio <= 1.3 -> RelativeLoadStatus.OPTIMAL
+            ratio <= 1.5 -> RelativeLoadStatus.HIGH
+            else -> RelativeLoadStatus.EXTREME
+        }
+        return RelativeLoadAssessment(
+            status = status,
+            ratio = ratio,
+            weeklyTrimp = weeklyTrimp,
+            chronicWeeklyAvg = chronicWeeklyAvg
+        )
+    }
+
     /**
      * Evalúa la carga semanal de entrenamiento (TRIMP 7 días).
      * < 150 pts: Mantenimiento / Descarga

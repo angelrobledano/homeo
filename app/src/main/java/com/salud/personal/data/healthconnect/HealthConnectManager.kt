@@ -7,6 +7,10 @@ import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.RespiratoryRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
@@ -16,17 +20,23 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import com.salud.personal.data.local.dao.DailyActivityDao
 import com.salud.personal.data.local.dao.HeartRateDao
 import com.salud.personal.data.local.dao.HourlyStepsDao
+import com.salud.personal.data.local.dao.NightlyVitalsDao
 import com.salud.personal.data.local.dao.SleepSessionDao
 import com.salud.personal.data.local.dao.WorkoutDao
 import com.salud.personal.data.local.entity.DailyActivityEntity
 import com.salud.personal.data.local.entity.HeartRateSampleEntity
 import com.salud.personal.data.local.entity.HourlyStepsEntity
+import com.salud.personal.data.local.entity.NightlyVitalsEntity
 import com.salud.personal.data.local.entity.SleepSessionEntity
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
 import com.salud.personal.data.local.entity.WorkoutType
 import com.salud.personal.data.repository.WeightRepository
 import com.salud.personal.domain.model.ProvenanceSource
 import com.salud.personal.domain.model.WeightMeasurement
+import com.salud.personal.domain.sleep.SleepStage
+import com.salud.personal.domain.sleep.SleepStageSegment
+import com.salud.personal.domain.sleep.SleepStagesCodec
+import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -41,16 +51,17 @@ data class HealthConnectSyncSummary(
     val sleepSessions: Int = 0,
     val activityDays: Int = 0,
     val heartRateSamples: Int = 0,
-    val workouts: Int = 0
+    val workouts: Int = 0,
+    val nightlyVitals: Int = 0
 ) {
     val total: Int
-        get() = weights + sleepSessions + activityDays + heartRateSamples + workouts
+        get() = weights + sleepSessions + activityDays + heartRateSamples + workouts + nightlyVitals
 }
 
 /**
  * Gestor de integración con Google Health Connect.
  * Sincroniza de forma idempotente las mediciones de salud escritas por aplicaciones externas:
- * - Zepp (Amazfit GTR 3): pasos, sueño, frecuencia cardíaca, entrenamientos.
+ * - Zepp (Amazfit GTR 3): pasos, sueño, frecuencia cardíaca, vitales nocturnos, entrenamientos.
  * - Renpho: peso y composición corporal.
  */
 class HealthConnectManager(
@@ -60,7 +71,8 @@ class HealthConnectManager(
     private val dailyActivityDao: DailyActivityDao? = null,
     private val heartRateDao: HeartRateDao? = null,
     private val workoutDao: WorkoutDao? = null,
-    private val hourlyStepsDao: HourlyStepsDao? = null
+    private val hourlyStepsDao: HourlyStepsDao? = null,
+    private val nightlyVitalsDao: NightlyVitalsDao? = null
 ) {
     val healthConnectClient: HealthConnectClient? by lazy {
         if (isAvailable()) {
@@ -80,6 +92,10 @@ class HealthConnectManager(
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(SleepSessionRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+        HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
+        HealthPermission.getReadPermission(OxygenSaturationRecord::class),
+        HealthPermission.getReadPermission(RespiratoryRateRecord::class),
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
         HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)
@@ -119,6 +135,7 @@ class HealthConnectManager(
         var activity = 0
         var heartRate = 0
         var workouts = 0
+        var vitals = 0
 
         if (granted.contains(HealthPermission.getReadPermission(WeightRecord::class))) {
             weights = syncWeightRecords(sincePeriod)
@@ -135,18 +152,21 @@ class HealthConnectManager(
         if (granted.contains(HealthPermission.getReadPermission(ExerciseSessionRecord::class))) {
             workouts = syncWorkoutRecords(sincePeriod)
         }
+        vitals = syncNightlyVitals(sincePeriod, granted)
 
         return HealthConnectSyncSummary(
             weights = weights,
             sleepSessions = sleep,
             activityDays = activity,
             heartRateSamples = heartRate,
-            workouts = workouts
+            workouts = workouts,
+            nightlyVitals = vitals
         )
     }
 
     /**
-     * Sincroniza sesiones de sueño y fases desde Health Connect (Zepp / Amazfit).
+     * Sincroniza sesiones de sueño y fases desde Health Connect (Zepp / Amazfit),
+     * separando la noche principal de las siestas para evitar sobrescrituras y guardando el hipnograma cronológico.
      */
     suspend fun syncSleepRecords(
         sincePeriod: Instant = Instant.now().minus(30, ChronoUnit.DAYS)
@@ -156,37 +176,55 @@ class HealthConnectManager(
         val endTime = Instant.now()
         val timeFilter = TimeRangeFilter.between(sincePeriod, endTime)
 
-        val response = try {
-            client.readRecords(
-                ReadRecordsRequest(
-                    recordType = SleepSessionRecord::class,
-                    timeRangeFilter = timeFilter
-                )
-            )
+        val records = try {
+            readAllRecords(client, SleepSessionRecord::class, timeFilter)
         } catch (e: Exception) {
             return 0
         }
 
-        var imported = 0
         val zoneId = ZoneId.systemDefault()
+        val candidatesByDate = mutableMapOf<LocalDate, MutableList<SleepSessionEntity>>()
 
-        for (record in response.records) {
+        for (record in records) {
             val sessionDate = record.endTime.atZone(zoneId).toLocalDate()
 
             var deepMinutes = 0
             var lightMinutes = 0
             var remMinutes = 0
             var awakeMinutes = 0
+            val segments = mutableListOf<SleepStageSegment>()
 
-            for (stage in record.stages) {
+            for (stage in record.stages.sortedBy { it.startTime }) {
                 val dur = Duration.between(stage.startTime, stage.endTime).toMinutes().toInt()
-                when (stage.stage) {
-                    SleepSessionRecord.STAGE_TYPE_DEEP -> deepMinutes += dur
-                    SleepSessionRecord.STAGE_TYPE_REM -> remMinutes += dur
+                val domainStage = when (stage.stage) {
+                    SleepSessionRecord.STAGE_TYPE_DEEP -> {
+                        deepMinutes += dur
+                        SleepStage.DEEP
+                    }
+                    SleepSessionRecord.STAGE_TYPE_REM -> {
+                        remMinutes += dur
+                        SleepStage.REM
+                    }
                     SleepSessionRecord.STAGE_TYPE_LIGHT,
-                    SleepSessionRecord.STAGE_TYPE_SLEEPING -> lightMinutes += dur
+                    SleepSessionRecord.STAGE_TYPE_SLEEPING -> {
+                        lightMinutes += dur
+                        SleepStage.LIGHT
+                    }
                     SleepSessionRecord.STAGE_TYPE_AWAKE,
-                    SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> awakeMinutes += dur
+                    SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> {
+                        awakeMinutes += dur
+                        SleepStage.AWAKE
+                    }
+                    else -> null
+                }
+                if (domainStage != null && stage.endTime.isAfter(stage.startTime)) {
+                    segments.add(
+                        SleepStageSegment(
+                            startEpochSec = stage.startTime.epochSecond,
+                            endEpochSec = stage.endTime.epochSecond,
+                            stage = domainStage
+                        )
+                    )
                 }
             }
 
@@ -194,14 +232,15 @@ class HealthConnectManager(
             val rawDuration = Duration.between(record.startTime, record.endTime).toMinutes().toInt()
             val finalTotalSleep = if (totalStagesSleep > 0) totalStagesSleep else (rawDuration - awakeMinutes).coerceAtLeast(0)
 
-            if (finalTotalSleep < 30) continue // Descartar micro-siestas inválidas
+            if (finalTotalSleep < SleepSessionMerger.MIN_VALID_SEGMENT_MINUTES) continue
 
             val efficiency = if (finalTotalSleep + awakeMinutes > 0) {
                 ((finalTotalSleep.toDouble() / (finalTotalSleep + awakeMinutes)) * 100).roundToInt().coerceIn(0, 100)
             } else 85
 
             val pkg = record.metadata.dataOrigin.packageName
-            val sourceLabel = if (pkg.contains("huami") || pkg.contains("amazfit")) "Zepp (Amazfit GTR 3)" else "Health Connect"
+            val sourceLabel = if (pkg.contains("huami") || pkg.contains("amazfit") || pkg.contains("zepp")) "Zepp (Amazfit GTR 3)" else "Health Connect"
+            val encodedStages = SleepStagesCodec.encode(segments).ifBlank { null }
 
             val entity = SleepSessionEntity(
                 date = sessionDate,
@@ -213,14 +252,136 @@ class HealthConnectManager(
                 awakeMinutes = awakeMinutes,
                 totalSleepMinutes = finalTotalSleep,
                 sleepEfficiencyScore = efficiency,
-                sourceDevice = sourceLabel
+                sourceDevice = sourceLabel,
+                napMinutes = 0,
+                stagesJson = encodedStages
             )
 
-            dao.insertOrUpdate(entity)
+            candidatesByDate.getOrPut(sessionDate) { mutableListOf() }.add(entity)
+        }
+
+        var imported = 0
+        for ((date, dayCandidates) in candidatesByDate) {
+            val existing = dao.getSleepForDate(date)
+            val merged = SleepSessionMerger.mergeForDate(existing, dayCandidates) ?: continue
+            dao.insertOrUpdate(merged)
             imported++
         }
 
         return imported
+    }
+
+    /**
+     * Sincroniza biomarcadores nocturnos desde Health Connect (RHR, VFC/HRV, SpO2, Frec. Respiratoria)
+     * y completa el cálculo de RHR nocturno desde muestras de pulso durante el sueño cuando falta el registro explícito.
+     */
+    suspend fun syncNightlyVitals(
+        sincePeriod: Instant = Instant.now().minus(30, ChronoUnit.DAYS),
+        grantedPermissions: Set<String>? = null
+    ): Int {
+        val client = healthConnectClient ?: return 0
+        val dao = nightlyVitalsDao ?: return 0
+        val granted = grantedPermissions ?: getGrantedPermissions()
+        val endTime = Instant.now()
+        val timeFilter = TimeRangeFilter.between(sincePeriod, endTime)
+        val zoneId = ZoneId.systemDefault()
+
+        val rhrByDate = mutableMapOf<LocalDate, MutableList<Int>>()
+        val hrvByDate = mutableMapOf<LocalDate, MutableList<Double>>()
+        val spo2ByDate = mutableMapOf<LocalDate, MutableList<Double>>()
+        val respByDate = mutableMapOf<LocalDate, MutableList<Double>>()
+        val datesSeen = mutableSetOf<LocalDate>()
+
+        if (granted.contains(HealthPermission.getReadPermission(RestingHeartRateRecord::class))) {
+            try {
+                readAllRecords(client, RestingHeartRateRecord::class, timeFilter).forEach { rec ->
+                    val bpm = rec.beatsPerMinute.toInt()
+                    if (bpm in 30..130) {
+                        val d = rec.time.atZone(zoneId).toLocalDate()
+                        rhrByDate.getOrPut(d) { mutableListOf() }.add(bpm)
+                        datesSeen.add(d)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+
+        if (granted.contains(HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class))) {
+            try {
+                readAllRecords(client, HeartRateVariabilityRmssdRecord::class, timeFilter).forEach { rec ->
+                    val ms = rec.heartRateVariabilityMillis
+                    if (ms in 5.0..250.0) {
+                        val d = rec.time.atZone(zoneId).toLocalDate()
+                        hrvByDate.getOrPut(d) { mutableListOf() }.add(ms)
+                        datesSeen.add(d)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+
+        if (granted.contains(HealthPermission.getReadPermission(OxygenSaturationRecord::class))) {
+            try {
+                readAllRecords(client, OxygenSaturationRecord::class, timeFilter).forEach { rec ->
+                    val pct = rec.percentage.value
+                    if (pct in 70.0..100.0) {
+                        val d = rec.time.atZone(zoneId).toLocalDate()
+                        spo2ByDate.getOrPut(d) { mutableListOf() }.add(pct)
+                        datesSeen.add(d)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+
+        if (granted.contains(HealthPermission.getReadPermission(RespiratoryRateRecord::class))) {
+            try {
+                readAllRecords(client, RespiratoryRateRecord::class, timeFilter).forEach { rec ->
+                    val rpm = rec.rate
+                    if (rpm in 6.0..40.0) {
+                        val d = rec.time.atZone(zoneId).toLocalDate()
+                        respByDate.getOrPut(d) { mutableListOf() }.add(rpm)
+                        datesSeen.add(d)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+
+        // Derivar RHR nocturna real a partir de muestras de pulso durante la sesión de sueño
+        val sleepSessions = sleepSessionDao?.getAllSleepList().orEmpty()
+        val hrDao = heartRateDao
+        for (sleep in sleepSessions.take(14)) {
+            if (rhrByDate[sleep.date].isNullOrEmpty() && hrDao != null && sleep.totalSleepMinutes >= SleepSessionMerger.MAIN_SLEEP_MIN_MINUTES) {
+                val samples = hrDao.getSamplesInRange(sleep.startTime, sleep.endTime)
+                val analyzed = NocturnalHeartRateAnalyzer.analyze(sleep.startTime, sleep.endTime, samples)
+                if (analyzed != null) {
+                    rhrByDate.getOrPut(sleep.date) { mutableListOf() }.add(analyzed.nocturnalRhrBpm)
+                    datesSeen.add(sleep.date)
+                }
+            }
+        }
+
+        var updated = 0
+        for (date in datesSeen) {
+            val existing = dao.getForDate(date)
+            val newRhr = rhrByDate[date]?.average()?.roundToInt() ?: existing?.restingHeartRateBpm
+            val newHrv = hrvByDate[date]?.average()?.let { round(it * 10.0) / 10.0 } ?: existing?.hrvRmssdMs
+            val newSpo2 = spo2ByDate[date]?.average()?.let { round(it * 10.0) / 10.0 } ?: existing?.spo2AvgPct
+            val newResp = respByDate[date]?.average()?.let { round(it * 10.0) / 10.0 } ?: existing?.respiratoryRateRpm
+
+            if (newRhr != null || newHrv != null || newSpo2 != null || newResp != null) {
+                dao.insertOrUpdate(
+                    NightlyVitalsEntity(
+                        id = existing?.id ?: 0L,
+                        date = date,
+                        restingHeartRateBpm = newRhr,
+                        hrvRmssdMs = newHrv,
+                        spo2AvgPct = newSpo2,
+                        respiratoryRateRpm = newResp,
+                        sourceDevice = existing?.sourceDevice ?: "Health Connect"
+                    )
+                )
+                updated++
+            }
+        }
+        return updated
     }
 
     /**

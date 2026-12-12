@@ -79,7 +79,8 @@ class MainActivity : ComponentActivity() {
             weightRepository = weightRepository,
             dailyCheckInDao = database.dailyCheckInDao(),
             dailyActivityDao = database.dailyActivityDao(),
-            sleepSessionDao = database.sleepSessionDao()
+            sleepSessionDao = database.sleepSessionDao(),
+            nightlyVitalsDao = database.nightlyVitalsDao()
         )
     }
 
@@ -92,7 +93,8 @@ class MainActivity : ComponentActivity() {
             heartRateDao = database.heartRateDao(),
             weightRepository = weightRepository,
             dailyCheckInDao = database.dailyCheckInDao(),
-            sleepSessionDao = database.sleepSessionDao()
+            sleepSessionDao = database.sleepSessionDao(),
+            nightlyVitalsDao = database.nightlyVitalsDao()
         )
     }
 
@@ -169,7 +171,8 @@ class MainActivity : ComponentActivity() {
             dailyActivityDao = database.dailyActivityDao(),
             heartRateDao = database.heartRateDao(),
             workoutDao = database.workoutDao(),
-            hourlyStepsDao = database.hourlyStepsDao()
+            hourlyStepsDao = database.hourlyStepsDao(),
+            nightlyVitalsDao = database.nightlyVitalsDao()
         )
 
         lifecycleScope.launch {
@@ -189,13 +192,14 @@ class MainActivity : ComponentActivity() {
                 var currentDestination by rememberSaveable {
                     mutableStateOf(TopLevelDestination.HOY)
                 }
+                val activeTopDestination = TopLevelDestination.fromRoute(currentRoute) ?: currentDestination
 
                 Scaffold(
                     containerColor = WhoopColors.Background,
                     bottomBar = {
                         if (showBottomBar) {
                             EasyGlassNavBar(
-                                currentDestination = currentDestination,
+                                currentDestination = activeTopDestination,
                                 onNavigate = { destination ->
                                     currentDestination = destination
                                     navController.navigate(destination.route) {

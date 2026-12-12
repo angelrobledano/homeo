@@ -12,6 +12,7 @@ import com.salud.personal.data.local.dao.DailyActivityDao
 import com.salud.personal.data.local.dao.DailyCheckInDao
 import com.salud.personal.data.local.dao.HeartRateDao
 import com.salud.personal.data.local.dao.HourlyStepsDao
+import com.salud.personal.data.local.dao.NightlyVitalsDao
 import com.salud.personal.data.local.dao.SleepSessionDao
 import com.salud.personal.data.local.dao.WeightDao
 import com.salud.personal.data.local.dao.WorkoutDao
@@ -19,6 +20,7 @@ import com.salud.personal.data.local.entity.DailyActivityEntity
 import com.salud.personal.data.local.entity.DailyCheckInEntity
 import com.salud.personal.data.local.entity.HeartRateSampleEntity
 import com.salud.personal.data.local.entity.HourlyStepsEntity
+import com.salud.personal.data.local.entity.NightlyVitalsEntity
 import com.salud.personal.data.local.entity.SleepSessionEntity
 import com.salud.personal.data.local.entity.WeightMeasurementEntity
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
@@ -31,9 +33,10 @@ import com.salud.personal.data.local.entity.WorkoutSessionEntity
         HourlyStepsEntity::class,
         WorkoutSessionEntity::class,
         DailyCheckInEntity::class,
-        SleepSessionEntity::class
+        SleepSessionEntity::class,
+        NightlyVitalsEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -45,6 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
     abstract fun dailyCheckInDao(): DailyCheckInDao
     abstract fun sleepSessionDao(): SleepSessionDao
+    abstract fun nightlyVitalsDao(): NightlyVitalsDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -193,6 +197,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `napMinutes` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `stagesJson` TEXT")
+                db.execSQL("ALTER TABLE `daily_checkins` ADD COLUMN `restMode` TEXT NOT NULL DEFAULT 'NORMAL'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nightly_vitals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `restingHeartRateBpm` INTEGER,
+                        `hrvRmssdMs` REAL,
+                        `spo2AvgPct` REAL,
+                        `respiratoryRateRpm` REAL,
+                        `sourceDevice` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_nightly_vitals_date` ON `nightly_vitals` (`date`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -203,7 +231,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "salud_personal.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()
                     .also { INSTANCE = it }
             }

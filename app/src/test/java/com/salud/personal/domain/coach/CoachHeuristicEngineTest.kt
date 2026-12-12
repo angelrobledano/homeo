@@ -97,12 +97,31 @@ class CoachHeuristicEngineTest {
         )
 
         val intel = CoachHeuristicEngine.generateIntelligence(snapshot)
-        assertTrue(intel.prescription.title.contains("Carga") || intel.prescription.title.contains("Rendimiento"))
-        assertTrue(intel.prescription.recommendedRpe.contains("8 - 9"))
+        assertTrue(intel.prescription.title.contains("Disponibilidad") || intel.prescription.title.contains("Actividad"))
+        assertTrue(intel.prescription.recommendedRpe.contains("7 - 9"))
         assertEquals("7h 45m", intel.sleepPlan.sleepNeedFormatted)
         assertEquals("23:15", intel.sleepPlan.targetBedtime)
         assertEquals(4, intel.quickFaqs.size)
         assertTrue(intel.quickFaqs.any { it.id == "train_today" })
+    }
+
+    @Test
+    fun generateIntelligence_restModeAndFormattedDebt_protectsRecoveryAndFormatsHours() {
+        val snapshot = UserHealthSnapshot(
+            stepsToday = 2000,
+            recoveryScore = 80,
+            restingHeartRate = 52,
+            sleepHours = 6.5,
+            sleepDebtHours = 2.5, // 150 min -> 2h 30m
+            recent7DaysTrimp = 120.0,
+            lastWorkoutType = null,
+            weightTrendKgDelta = null,
+            dayRestMode = com.salud.personal.domain.model.DayRestMode.REST_DAY
+        )
+
+        val intel = CoachHeuristicEngine.generateIntelligence(snapshot)
+        assertTrue(intel.prescription.title.contains("Descanso"))
+        assertTrue(intel.sleepPlan.sleepDebtFormatted.contains("2h 30m"))
     }
 
     @Test

@@ -49,28 +49,31 @@
 ## Funcionalidades Principales
 
 - **Cockpit Biométrico Diario (`DashboardScreen`):**
-  - **Anillo de Recuperación Dinámica:** Calculado a partir de las desviaciones de tu FC en reposo frente a tu línea base de 30 días y la duración del sueño.
-  - **Objetivo de Esfuerzo Diario (Strain):** Objetivo dinámico de carga adaptado al nivel de recuperación matutino.
-  - **Tarjeta de Constantes Vitales en Línea Base:** Evaluación en tiempo real de si la FC en reposo, el sueño y el peso se mantienen dentro de tu rango biológico habitual.
+  - **Selector de Modo de Descanso / Cuidado:** Cambio en 1 toque entre *Equilibrio*, *Día de descanso* y *Malestar* para pausar objetivos de carga cuando priorizas recuperarte.
+  - **Anillo de Recuperación Dinámica:** Calculado a partir de desviaciones reales de tu FC en reposo nocturna frente a tu línea base personal, duración del sueño y check-in matutino.
+  - **Prioridad al Sueño y Vitales Nocturnos:** Muestra sueño principal, siestas separadas y VFC (HRV), SpO₂ o frecuencia respiratoria reales si están disponibles en Health Connect.
+  - **Tarjeta de Constantes Vitales en Línea Base:** Evaluación en tiempo real de si la FC en reposo nocturna, el sueño, el % restaurativo y el peso se mantienen dentro de tu rango biológico habitual.
   - **Tarjeta de Peso con Filtro Biológico:** Descarta errores de calibración y pisadas accidentales (< 35 kg o > 250 kg) calculando el delta real a 7 días.
   - **Estado de Conexión del Smartwatch:** Telemetría en tiempo real de conectividad BLE y porcentaje de batería para Amazfit GTR 3.
 
-- **Carga Atlética y Tendencias (`ProgressScreen`):**
-  - **Selectores de Granularidad Temporal (7D / 30D / 90D):** Comparación inmediata de carga (TRIMP), pasos, sueño y FC en reposo contra el periodo anterior equivalente (7d vs 7d, 30d vs 30d, 90d vs 90d).
-  - **Ratio de Carga Aguda:Crónica (ACWR):** Indicador visual de 4 zonas (<0.8 Descarga, 0.8–1.3 Rango Óptimo, 1.3–1.5 Precaución, >1.5 Zona de Riesgo) basado en el modelo de Tim Gabbett.
-  - **Historial de Carga de 4 Semanas:** Gráfico de barras que contrasta la capacidad crónica frente a picos agudos de esfuerzo.
-  - **Tendencia de FC en Reposo a 30 Días:** Curva de evolución diaria comparada contra la línea base fisiológica personal.
-  - **Tendencia de Peso (Filtro EMA):** Media Móvil Exponencial ($\alpha = 0.10$) que aísla fluctuaciones osmóticas de agua, sodio y glucógeno para reflejar cambios reales de tejido graso y muscular.
-  - **Matriz de Impacto de Hábitos (Journal):** Análisis estadístico de correlación que evalúa cómo hábitos como la hidratación nocturna, sauna, alcohol o magnesio inciden sobre la recuperación y la deuda de sueño.
+- **Pestaña Dedicada de Descanso y Sueño (`SleepDetailScreen`):**
+  - **Hipnograma Cronológico Real:** Gráfico temporal de 4 carriles generado a partir de los tramos horarios de Health Connect (Despierto, REM, Ligero, Profundo), con respaldo honesto para noches antiguas.
+  - **Curva de FC Nocturna:** Traza el pulso durante la ventana real de sueño, destaca el nadir mínimo, calcula el porcentaje de descenso nocturno e identifica patrones de recuperación temprana vs. tardía.
+  - **Regularidad Circadiana (Social Jetlag):** Mide la dispersión horaria al acostarte y despertar durante 7–14 noches manejando correctamente el cruce de medianoche.
+  - **Deuda de Sueño y Planificador Nocturno:** Calcula el déficit acumulado de 7 días (formateado en `Xh Ym`, excluyendo siestas) junto a la hora recomendada de dormir y límites de cafeína y cena.
 
-- **Análisis de Entrenamientos y Seguimiento GPS (`WorkoutScreen`):**
-  - Registro de actividades al aire libre con GPS en tiempo real y mapas cacheados localmente mediante osmdroid (OpenStreetMap).
-  - Registro manual de entrenamientos con estimación de carga según RPE (Escala Borg CR10).
-  - Distribución de esfuerzo por zonas de frecuencia cardíaca (Zona 1 Recuperación a Zona 5 Anaeróbica/Máxima).
+- **Tendencias Enfocadas en Salud (`ProgressScreen`):**
+  - **Selectores de Granularidad Temporal (7D / 30D / 90D):** Comparación inmediata de carga (TRIMP), pasos, sueño nocturno principal y FC en reposo contra el periodo anterior equivalente (7d vs 7d, 30d vs 30d, 90d vs 90d).
+  - **FC en Reposo a 30 Días e Impacto de Hábitos:** Prioriza la evolución de tu pulso basal nocturno y cómo tus hábitos nocturnos (cena tardía, cafeína, alcohol, estrés, pantallas) influyen en el descanso.
+  - **Tendencia de Peso (Filtro EMA):** Media Móvil Exponencial ($\alpha = 0.10$) que aísla fluctuaciones osmóticas de agua, sodio y glucógeno para reflejar cambios reales de tejido graso y muscular.
+  - **Ratio de Carga Aguda:Crónica (ACWR):** Indicador visual de 4 zonas (<0.8 Descarga, 0.8–1.3 Rango Óptimo, 1.3–1.5 Precaución, >1.5 Zona de Riesgo) basado en el modelo de Tim Gabbett.
+
+- **Actividad y Carga Relativa (`WorkoutScreen`):**
+  - Evalúa el TRIMP de 7 días respecto a tu media crónica individual de 28 días (`evaluateRelativeWeeklyLoad`) evitando falsas alarmas rojas por umbrales fijos arbitrarios.
+  - Registro de actividades al aire libre con GPS en tiempo real mediante osmdroid (OpenStreetMap), registro manual RPE y distribución por zonas de pulso (Zona 1 a Zona 5).
 
 - **Coach Fisiológico Determinista (`CoachScreen`):**
-  - Recomendaciones basadas en reglas para ajustar volumen de entrenamiento, horarios de sueño y descanso activo.
-  - Calculadora de deuda de sueño acumulada en ventanas móviles de 7 días.
+  - Guía diaria priorizando primero el plan de descanso nocturno y luego recomendaciones de movimiento adaptadas al modo del día (`DayRestMode`).
 
 - **Balances de Periodos Cerrados (`PeriodSummaryScreen`):**
   - Retrospectivas estructuradas con balances cerrados por Día, Semana, Mes y Año.

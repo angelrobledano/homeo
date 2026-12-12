@@ -45,5 +45,11 @@ data class SleepSessionEntity(
     val sleepEfficiencyScore: Int?, // 0..100
 
     @ColumnInfo(name = "sourceDevice")
-    val sourceDevice: String = "Amazfit GTR 3"
+    val sourceDevice: String = "Amazfit GTR 3",
+
+    @ColumnInfo(name = "napMinutes", defaultValue = "0")
+    val napMinutes: Int = 0,
+
+    @ColumnInfo(name = "stagesJson")
+    val stagesJson: String? = null
 )

@@ -22,10 +22,11 @@ Homeo implementa los principios de **Clean Architecture** junto al patrón de es
 ```mermaid
 graph TD
     subgraph UI ["Capa de Presentación (Jetpack Compose)"]
-        Dashboard["DashboardScreen (Cockpit Diario)"]
-        Progress["ProgressScreen (ACWR y Tendencias)"]
-        Workout["WorkoutScreen (GPS y Zonas FC)"]
-        Coach["CoachScreen (Consejo Fisiológico)"]
+        Dashboard["DashboardScreen (Hoy y Modo Descanso)"]
+        Rest["SleepDetailScreen (Hub de Descanso y Ritmo)"]
+        Workout["WorkoutScreen (Actividad y Carga Relativa)"]
+        Progress["ProgressScreen (Tendencias Salud y ACWR)"]
+        Coach["CoachScreen (Plan de Descanso y Guía)"]
         NavHost["MainNavHost y Navegación"]
     end
 
@@ -38,10 +39,11 @@ graph TD
 
     subgraph Domain ["Capa de Dominio (Kotlin Puro)"]
         TrendsCalc["TrendsCalculator (ACWR, TRIMP, EMA)"]
+        SleepCalc["SleepDebt, CircadianRegularity y StagesCodec"]
         RecoveryCalc["RecoveryCalculator"]
         CoachEngine["CoachHeuristicEngine"]
         HabitsCalc["HabitCorrelationCalculator"]
-        VitalsCalc["VitalsBaselineCalculator"]
+        VitalsCalc["VitalsBaseline y NocturnalHrAnalyzer"]
     end
 
     subgraph Data ["Capa de Datos"]
@@ -105,18 +107,21 @@ Contiene todos los modelos de fisiología deportiva y algoritmos de negocio:
   - `calculateRhrTrend(points)`: Calcula la media recortada y desviaciones típicas a 30 días para la frecuencia cardíaca en reposo.
   - `calculateWeeklyComparison(...)`: Computa las diferencias periodo sobre periodo para TRIMP, pasos, sueño y pulso en ventanas de 7D, 30D y 90D.
 - **`RecoveryCalculator`:** Índice ponderado compuesto que evalúa pulso en reposo frente a la línea base, duración de sueño y valoración subjetiva.
-- **`CoachHeuristicEngine`:** Motor de recomendaciones deterministas que calcula objetivos de carga, descansos activos y pautas de descanso nocturno.
+- **`CircadianRegularityCalculator` y `SleepStagesCodec`:** Evalúa la desviación horaria de sueño a lo largo de 7–14 noches (cruzando medianoche) y serializa segmentos cronológicos del hipnograma (`D`/`R`/`L`/`A`).
+- **`NocturnalHeartRateAnalyzer`:** Calcula la FC en reposo nocturna (percentil 10), el nadir mínimo, el descenso porcentual y la curva nocturna dentro de la ventana real de sueño.
+- **`CoachHeuristicEngine`:** Motor de recomendaciones deterministas que prioriza la planificación nocturna y adapta las sugerencias al modo del día (`DayRestMode`).
 - **`VitalsBaselineCalculator`:** Evalúa métricas diarias respecto a rangos de tolerancia fisiológica individuales.
 
 ### 4. Capa de Datos (`com.salud.personal.data.*`)
 
-#### Base de Datos Local Room (`data/local`)
+#### Base de Datos Local Room (`data/local`, Esquema v8)
 - **`AppDatabase`:** Instancia de Room SQLite que gestiona las entidades:
   - `WeightMeasurementEntity`: Peso temporal, grasa corporal, impedancia y procedencia.
   - `WorkoutSessionEntity`: Tipo de ejercicio, marcas temporales, duración, FC media/máxima, TRIMP, RPE y ruta GPS.
-  - `DailyCheckInEntity`: Fecha, disposición subjetiva, pulso en reposo, valoración de sueño y etiquetas del diario.
+  - `DailyCheckInEntity`: Fecha, disposición subjetiva, pulso en reposo, valoración de sueño, etiquetas del diario y `restMode` (`NORMAL`, `REST_DAY`, `ILLNESS`).
   - `DailyActivityEntity`: Pasos diarios, distancia y calorías activas.
-  - `SleepSessionEntity`: Fecha de descanso, duración y desglose por fases (profundo, ligero, REM, vigilia).
+  - `SleepSessionEntity`: Fecha de descanso, duración, desglose por fases, siestas separadas (`napMinutes`) y tramos cronológicos (`stagesJson`).
+  - `NightlyVitalsEntity`: FC en reposo nocturna (`restingHeartRateBpm`), `hrvRmssdMs`, `spo2AvgPct` y `respiratoryRateRpm`.
 
 #### Controlador Bluetooth Low Energy (`data/ble`)
 - **`AmazfitBleManager`:** Implementa los callbacks de BluetoothGATT para dialogar con smartwatches Zepp OS.

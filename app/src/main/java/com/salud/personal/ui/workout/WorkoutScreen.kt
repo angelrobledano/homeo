@@ -152,9 +152,23 @@ fun WorkoutScreen(
         if (filteredWorkouts.isNotEmpty()) periodTrimp / filteredWorkouts.size else 0.0
     }
 
-    val weeklyLoadLevel = remember(periodTrimp, timeFilter) {
+    val relativeAssessment = remember(workouts, periodTrimp, timeFilter) {
         if (timeFilter == WorkoutTimeFilter.LAST_7_DAYS) {
-            TrainingLoadCalculator.evaluateWeeklyLoad(periodTrimp)
+            val now = Instant.now()
+            val t28d = now.minus(28, ChronoUnit.DAYS)
+            val workouts28d = workouts.filter { it.startTime >= t28d }
+            val chronicSum28d = workouts28d.sumOf { it.trimp ?: 0.0 }
+            val earliest = workouts28d.minByOrNull { it.startTime }
+            val daysSpan = earliest?.let {
+                java.time.Duration.between(it.startTime, now).toDays().toInt().coerceIn(1, 28)
+            } ?: 0
+            val weeksAvailable = (daysSpan / 7.0).coerceIn(1.0, 4.0)
+            val chronicAvg = chronicSum28d / weeksAvailable
+            TrainingLoadCalculator.evaluateRelativeWeeklyLoad(
+                weeklyTrimp = periodTrimp,
+                chronicWeeklyAvg = chronicAvg,
+                historyDays = daysSpan
+            )
         } else null
     }
 
@@ -202,19 +216,20 @@ fun WorkoutScreen(
                             modifier = Modifier.weight(1f, fill = false)
                         )
 
-                        if (weeklyLoadLevel != null) {
-                            val (badgeColor, badgeBg) = when (weeklyLoadLevel) {
-                                TrainingLoadCalculator.LoadLevel.RECOVERY -> Pair(WhoopColors.Strain, WhoopColors.Strain.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.LoadLevel.OPTIMAL -> Pair(WhoopColors.RecoveryHigh, WhoopColors.RecoveryHigh.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.LoadLevel.HIGH -> Pair(WhoopColors.RecoveryMedium, WhoopColors.RecoveryMedium.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.LoadLevel.EXTREME -> Pair(WhoopColors.RecoveryLow, WhoopColors.RecoveryLow.copy(alpha = 0.15f))
+                        if (relativeAssessment != null) {
+                            val (badgeColor, badgeBg) = when (relativeAssessment.status) {
+                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING -> Pair(WhoopColors.OnSurfaceSecondary, WhoopColors.SurfaceElevated)
+                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> Pair(WhoopColors.Strain, WhoopColors.Strain.copy(alpha = 0.15f))
+                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> Pair(WhoopColors.RecoveryHigh, WhoopColors.RecoveryHigh.copy(alpha = 0.15f))
+                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> Pair(WhoopColors.RecoveryMedium, WhoopColors.RecoveryMedium.copy(alpha = 0.15f))
+                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> Pair(WhoopColors.RecoveryLow, WhoopColors.RecoveryLow.copy(alpha = 0.15f))
                             }
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = badgeBg
                             ) {
                                 Text(
-                                    text = weeklyLoadLevel.title.uppercase(),
+                                    text = relativeAssessment.status.title.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = badgeColor,
@@ -277,37 +292,41 @@ fun WorkoutScreen(
                         }
                     }
 
-                    if (weeklyLoadLevel != null) {
+                    if (relativeAssessment != null) {
                         Text(
-                            text = weeklyLoadLevel.rationale,
+                            text = relativeAssessment.status.rationale,
                             style = MaterialTheme.typography.bodySmall,
                             color = WhoopColors.OnSurfaceSecondary
                         )
 
-                        val levelColor = when (weeklyLoadLevel) {
-                            TrainingLoadCalculator.LoadLevel.RECOVERY -> WhoopColors.Strain
-                            TrainingLoadCalculator.LoadLevel.OPTIMAL -> WhoopColors.RecoveryHigh
-                            TrainingLoadCalculator.LoadLevel.HIGH -> WhoopColors.RecoveryMedium
-                            TrainingLoadCalculator.LoadLevel.EXTREME -> WhoopColors.RecoveryLow
-                        }
+                        if (relativeAssessment.status != TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING) {
+                            val levelColor = when (relativeAssessment.status) {
+                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING -> WhoopColors.OnSurfaceSecondary
+                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> WhoopColors.Strain
+                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> WhoopColors.RecoveryHigh
+                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> WhoopColors.RecoveryMedium
+                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> WhoopColors.RecoveryLow
+                            }
+                            val chronic = relativeAssessment.chronicWeeklyAvg.coerceAtLeast(100.0)
 
-                        // Barra visual de zonas de carga semanal con cursor de posición actual
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            WeeklyLoadSpectrumBar(
-                                currentLoad = periodTrimp,
-                                accentColor = levelColor,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(20.dp)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("0", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
-                                Text("150 (Manten.)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.Strain)
-                                Text("450 (Óptimo)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryHigh)
-                                Text("650+ (Sobrecarga)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryLow)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                WeeklyLoadSpectrumBar(
+                                    currentLoad = periodTrimp,
+                                    chronicWeeklyAvg = chronic,
+                                    accentColor = levelColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(20.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("0", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
+                                    Text("${(chronic * 0.8).toInt()} (Suave)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.Strain)
+                                    Text("${(chronic * 1.3).toInt()} (Óptimo)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryHigh)
+                                    Text("${(chronic * 1.5).toInt()}+ (Pico)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryLow)
+                                }
                             }
                         }
                     }
@@ -581,7 +600,7 @@ fun WorkoutScreen(
         }
 
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }
@@ -620,7 +639,7 @@ fun ActiveWorkoutControlCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Button(
-                        onClick = { onStartWorkout(WorkoutType.CROSSFIT_WOD, "CrossFit WOD") },
+                        onClick = { onStartWorkout(WorkoutType.ENDURANCE_CARDIO, "Actividad Cardio") },
                         colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.Strain),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -628,21 +647,21 @@ fun ActiveWorkoutControlCard(
                             .tactilePress(scaleDown = 0.94f)
                     ) {
                         Text(
-                            text = "CrossFit",
+                            text = "Actividad",
                             fontWeight = FontWeight.Bold,
                             color = Color.Black
                         )
                     }
 
                     OutlinedButton(
-                        onClick = { onStartWorkout(WorkoutType.ENDURANCE_CARDIO, "Endurance") },
+                        onClick = { onStartWorkout(WorkoutType.STRENGTH, "Fuerza / Movilidad") },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .tactilePress(scaleDown = 0.94f)
                     ) {
                         Text(
-                            text = "Endurance",
+                            text = "Fuerza / Mov.",
                             fontWeight = FontWeight.SemiBold,
                             color = WhoopColors.OnSurface
                         )
@@ -955,6 +974,7 @@ fun WorkoutSessionCard(
 @Composable
 private fun WeeklyLoadSpectrumBar(
     currentLoad: Double,
+    chronicWeeklyAvg: Double,
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
@@ -968,44 +988,43 @@ private fun WeeklyLoadSpectrumBar(
         val w = size.width
         val barH = 8.dp.toPx()
         val topY = (size.height - barH) / 2f
-        val maxScale = 800f
+        val maxScale = (chronicWeeklyAvg * 1.85).toFloat().coerceAtLeast(100f)
 
         fun trimpToX(t: Float): Float {
             return (t.coerceIn(0f, maxScale) / maxScale) * w
         }
 
-        val x150 = trimpToX(150f)
-        val x450 = trimpToX(450f)
-        val x650 = trimpToX(650f)
+        val xLow = trimpToX((chronicWeeklyAvg * 0.8).toFloat())
+        val xOpt = trimpToX((chronicWeeklyAvg * 1.3).toFloat())
+        val xHigh = trimpToX((chronicWeeklyAvg * 1.5).toFloat())
 
-        // 0-150 Mantenimiento (Cyan)
+        // < 0.8x Descarga / Suave
         drawRoundRect(
             color = WhoopColors.Strain.copy(alpha = 0.5f),
             topLeft = Offset(0f, topY),
-            size = Size(x150, barH),
+            size = Size(xLow, barH),
             cornerRadius = CornerRadius(barH / 2, barH / 2)
         )
-        // 150-450 Óptimo (Verde)
+        // 0.8x - 1.3x Equilibrio personal
         drawRect(
             color = WhoopColors.RecoveryHigh,
-            topLeft = Offset(x150 + 2f, topY),
-            size = Size((x450 - x150 - 4f).coerceAtLeast(1f), barH)
+            topLeft = Offset(xLow + 2f, topY),
+            size = Size((xOpt - xLow - 4f).coerceAtLeast(1f), barH)
         )
-        // 450-650 Alta (Ámbar)
+        // 1.3x - 1.5x Carga elevada
         drawRect(
             color = WhoopColors.RecoveryMedium,
-            topLeft = Offset(x450 + 2f, topY),
-            size = Size((x650 - x450 - 4f).coerceAtLeast(1f), barH)
+            topLeft = Offset(xOpt + 2f, topY),
+            size = Size((xHigh - xOpt - 4f).coerceAtLeast(1f), barH)
         )
-        // 650+ Excesiva (Rojo)
+        // > 1.5x Pico de carga
         drawRoundRect(
             color = WhoopColors.RecoveryLow.copy(alpha = 0.7f),
-            topLeft = Offset(x650 + 2f, topY),
-            size = Size((w - x650 - 2f).coerceAtLeast(1f), barH),
+            topLeft = Offset(xHigh + 2f, topY),
+            size = Size((w - xHigh - 2f).coerceAtLeast(1f), barH),
             cornerRadius = CornerRadius(barH / 2, barH / 2)
         )
 
-        // Puntero / cursor de carga actual animado
         val pointerX = trimpToX(animLoad).coerceIn(6.dp.toPx(), w - 6.dp.toPx())
         drawCircle(
             color = Color.White,
