@@ -20,9 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -51,6 +52,7 @@ import com.salud.personal.domain.strain.StrainStatus
 import com.salud.personal.domain.strain.StrainTargetCalculator
 import com.salud.personal.domain.strain.StrainTargetRange
 import com.salud.personal.domain.training.TrainingLoadCalculator
+import com.salud.personal.domain.training.WorkoutNameFormatter
 import com.salud.personal.ui.components.DailyLoadZoneBar
 import com.salud.personal.ui.components.LoadStatusPill
 import com.salud.personal.ui.components.WeeklyLoadZoneBar
@@ -90,6 +92,7 @@ enum class WorkoutCategoryFilter(val label: String, val type: WorkoutType?) {
  * 2. Esta semana / 30d (sesiones, tiempo total y equilibrio relativo).
  * 3. Historial compacto de 2 líneas por sesión.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkoutScreen(
     workouts: List<WorkoutSessionEntity> = emptyList(),
@@ -110,6 +113,14 @@ fun WorkoutScreen(
     var categoryFilter by remember { mutableStateOf(WorkoutCategoryFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(6) }
     var showManualWorkoutDialog by remember { mutableStateOf(false) }
+    var selectedSession by remember { mutableStateOf<WorkoutSessionEntity?>(null) }
+
+    selectedSession?.let { session ->
+        WorkoutSessionDetailSheet(
+            session = session,
+            onDismiss = { selectedSession = null }
+        )
+    }
 
     if (showManualWorkoutDialog && onAddManualWorkout != null) {
         ManualWorkoutDialog(
@@ -233,7 +244,7 @@ fun WorkoutScreen(
                             Text("Sesiones", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
                             Text(
                                 text = "${filteredWorkouts.size}",
-                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 color = WhoopColors.OnSurface
                             )
@@ -242,7 +253,7 @@ fun WorkoutScreen(
                             Text("Tiempo", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
                             Text(
                                 text = SleepDebtCalculator.formatDurationMinutes(periodMinutes),
-                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 color = WhoopColors.OnSurface
                             )
@@ -274,7 +285,7 @@ fun WorkoutScreen(
                                     } else {
                                         "${relativeAssessment.historyDays}/14d"
                                     },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = WhoopColors.OnSurfaceSecondary
                                 )
                             }
@@ -342,7 +353,10 @@ fun WorkoutScreen(
             }
         } else {
             items(visibleWorkouts, key = { it.id }) { session ->
-                CompactWorkoutRow(session = session)
+                CompactWorkoutRow(
+                    session = session,
+                    onClick = { selectedSession = session }
+                )
             }
 
             if (filteredWorkouts.size > visibleWorkouts.size) {
@@ -408,13 +422,13 @@ private fun TodayActivityHeroCard(
                         ) {
                             Text(
                                 text = stepsFormatted,
-                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 color = WhoopColors.Strain
                             )
                             Text(
                                 text = "/ 10.000",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = WhoopColors.OnSurfaceTertiary,
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
@@ -422,7 +436,7 @@ private fun TodayActivityHeroCard(
                     }
                     Text(
                         text = String.format(Locale.US, "%.1f km", distKm),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         color = WhoopColors.OnSurfaceSecondary
                     )
                 }
@@ -456,15 +470,9 @@ private fun TodayActivityHeroCard(
                             text = if (isRestProtected) {
                                 "Modo descanso"
                             } else {
-                                String.format(
-                                    Locale.US,
-                                    "%.1f / %.0f–%.0f",
-                                    currentDayStrain,
-                                    dayTarget.minStrain,
-                                    dayTarget.maxStrain
-                                )
+                                StrainTargetCalculator.formatDailyLoadDelta(currentDayStrain, dayTarget)
                             },
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = WhoopColors.OnSurfaceSecondary
                         )
                     }
@@ -532,7 +540,7 @@ private fun TodayActivityHeroCard(
                     )
                     Text(
                         text = timeString,
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = WhoopColors.OnSurface
                     )
@@ -544,7 +552,7 @@ private fun TodayActivityHeroCard(
                 ) {
                     Text(
                         text = activeWorkout.currentHeartRate?.let { "$it lpm" } ?: "-- lpm",
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         color = WhoopColors.HeartRate
                     )
                     Text(
@@ -580,8 +588,11 @@ private fun TodayActivityHeroCard(
 }
 
 @Composable
-private fun CompactWorkoutRow(session: WorkoutSessionEntity) {
-    CalmCard {
+private fun CompactWorkoutRow(
+    session: WorkoutSessionEntity,
+    onClick: () -> Unit
+) {
+    CalmCard(onClick = onClick) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -592,7 +603,7 @@ private fun CompactWorkoutRow(session: WorkoutSessionEntity) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = session.name,
+                    text = WorkoutNameFormatter.cleanDisplayName(session.name, session.type),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = WhoopColors.OnSurface,
@@ -602,7 +613,7 @@ private fun CompactWorkoutRow(session: WorkoutSessionEntity) {
                 )
                 Text(
                     text = formatSmartDate(session.startTime),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = WhoopColors.OnSurfaceTertiary
                 )
             }
@@ -613,10 +624,120 @@ private fun CompactWorkoutRow(session: WorkoutSessionEntity) {
 
             Text(
                 text = parts.joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = WhoopColors.OnSurfaceSecondary
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkoutSessionDetailSheet(
+    session: WorkoutSessionEntity,
+    onDismiss: () -> Unit
+) {
+    val zone = ZoneId.systemDefault()
+    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(zone) }
+    val dateFmt = remember { DateTimeFormatter.ofPattern("EEEE d MMM", Locale("es", "ES")).withZone(zone) }
+    val cleanTitle = WorkoutNameFormatter.cleanDisplayName(session.name, session.type)
+    val categoryLabel = WorkoutNameFormatter.defaultLabel(session.type)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = WhoopColors.Surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = cleanTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = WhoopColors.OnSurface
+                    )
+                    Text(
+                        text = "${dateFmt.format(session.startTime).replaceFirstChar { it.uppercase() }} · ${timeFmt.format(session.startTime)} → ${timeFmt.format(session.endTime)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = WhoopColors.OnSurfaceSecondary
+                    )
+                }
+                LoadStatusPill(label = categoryLabel, accent = WhoopColors.Strain)
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SessionStatCol("Duración", SleepDebtCalculator.formatDurationMinutes(session.durationMinutes.roundToInt()), WhoopColors.OnSurface)
+                session.avgHeartRate?.let {
+                    SessionStatCol("FC media", "$it lpm", WhoopColors.HeartRate)
+                }
+                session.maxHeartRate?.let {
+                    SessionStatCol("FC máx", "$it lpm", WhoopColors.Warning)
+                }
+                session.caloriesBurned?.takeIf { it > 0 }?.let {
+                    SessionStatCol("Calorías", "$it kcal", WhoopColors.Strain)
+                }
+            }
+
+            if (session.rpe > 0 || !session.notes.isNullOrBlank()) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (session.rpe > 0) {
+                        Text(
+                            text = "Esfuerzo percibido (RPE): ${session.rpe}/10",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = WhoopColors.OnSurfaceSecondary
+                        )
+                    }
+                    if (!session.notes.isNullOrBlank()) {
+                        Text(
+                            text = session.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WhoopColors.OnSurface
+                        )
+                    }
+                }
+            }
+
+            if (cleanTitle != session.name) {
+                Text(
+                    text = "Registro original: ${session.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WhoopColors.OnSurfaceTertiary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionStatCol(
+    label: String,
+    value: String,
+    accent: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = accent
+        )
     }
 }
 

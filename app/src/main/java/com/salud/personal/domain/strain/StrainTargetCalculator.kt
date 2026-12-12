@@ -91,4 +91,27 @@ object StrainTargetCalculator {
         val strain = 21.0 * (1.0 - kotlin.math.exp(-effectiveLoad / 120.0))
         return (strain * 10.0).roundToInt() / 10.0
     }
+
+    /**
+     * Formatea el esfuerzo diario respecto al rango objetivo con lenguaje humano homogéneo
+     * (sin cifras internas en puntos): "Sin carga aún", "-42% del objetivo", "En objetivo", "+10% sobre límite".
+     */
+    fun formatDailyLoadDelta(currentStrain: Double, target: StrainTargetRange): String {
+        if (currentStrain <= 0.05) return "Sin carga aún"
+        return when {
+            currentStrain < target.minStrain -> {
+                val pct = (((target.minStrain - currentStrain) / target.minStrain) * 100.0)
+                    .roundToInt()
+                    .coerceAtLeast(1)
+                "-$pct% del objetivo"
+            }
+            currentStrain > target.maxStrain -> {
+                val pct = (((currentStrain - target.maxStrain) / target.maxStrain) * 100.0)
+                    .roundToInt()
+                    .coerceAtLeast(1)
+                "+$pct% sobre límite"
+            }
+            else -> "En objetivo"
+        }
+    }
 }

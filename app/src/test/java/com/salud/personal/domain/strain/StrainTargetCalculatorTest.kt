@@ -65,4 +65,13 @@ class StrainTargetCalculatorTest {
         val strainExtreme = StrainTargetCalculator.calculateDayStrain(steps = 40000, workoutTrimpSum = 800.0)
         assertTrue("Strain extremo debe estar acotado <= 21.0", strainExtreme <= 21.0)
     }
+
+    @Test
+    fun formatDailyLoadDelta_usesHumanReadablePercentages() {
+        val target = StrainTargetRange(minStrain = 10.0, maxStrain = 15.0, tier = StrainCapacityTier.MODERATE)
+        assertEquals("Sin carga aún", StrainTargetCalculator.formatDailyLoadDelta(0.0, target))
+        assertEquals("-40% del objetivo", StrainTargetCalculator.formatDailyLoadDelta(6.0, target))
+        assertEquals("En objetivo", StrainTargetCalculator.formatDailyLoadDelta(12.5, target))
+        assertEquals("+20% sobre límite", StrainTargetCalculator.formatDailyLoadDelta(18.0, target))
+    }
 }

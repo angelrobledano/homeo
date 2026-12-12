@@ -106,10 +106,16 @@ val WhoopTypography = Typography(
 
 /**
  * Estilo de texto para valores numéricos grandes (métricas biométricas).
- * Monospace para alineación tabular.
+ * SansSerif con dígitos tabulares ("tnum") para alineación limpia y lectura serena.
  */
+val TabularNumberStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontFeatureSettings = "tnum"
+)
+
 val MetricValueStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = FontFamily.SansSerif,
+    fontFeatureSettings = "tnum",
     fontWeight = FontWeight.Bold,
     fontSize = 48.sp,
     lineHeight = 52.sp,
@@ -117,7 +123,8 @@ val MetricValueStyle = TextStyle(
 )
 
 val MetricValueMediumStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = FontFamily.SansSerif,
+    fontFeatureSettings = "tnum",
     fontWeight = FontWeight.Bold,
     fontSize = 36.sp,
     lineHeight = 40.sp,
@@ -125,7 +132,8 @@ val MetricValueMediumStyle = TextStyle(
 )
 
 val MetricValueSmallStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = FontFamily.SansSerif,
+    fontFeatureSettings = "tnum",
     fontWeight = FontWeight.Bold,
     fontSize = 24.sp,
     lineHeight = 28.sp,

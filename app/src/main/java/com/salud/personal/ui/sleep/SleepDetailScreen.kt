@@ -2,6 +2,8 @@ package com.salud.personal.ui.sleep
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +27,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +43,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -160,7 +165,7 @@ fun SleepDetailScreen(
         NocturnalHeartRateAnalyzer.analyze(sleep.startTime, sleep.endTime, hrSamples)
     }
     val regularity = remember(recentSleep) {
-        CircadianRegularityCalculator.calculate(recentSleep, maxNights = 14)
+        CircadianRegularityCalculator.calculate(recentSleep, maxNights = 7)
     }
 
     val timeFormatter = remember {
@@ -230,7 +235,7 @@ fun SleepDetailScreen(
                 ) {
                     Text(
                         text = SleepDebtCalculator.formatDurationMinutes(totalMin),
-                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = WhoopColors.Sleep
                     )
@@ -310,8 +315,10 @@ fun SleepDetailScreen(
             }
         }
 
-        // 2. Pulso nocturno (limpio y sin párrafos)
-        NocturnalHrCurveCard(analysis = nocturnalHr, timeFormatter = timeFormatter)
+        // 2. Pulso nocturno (solo se muestra si existen lecturas nocturnas reales)
+        if (nocturnalHr != null) {
+            NocturnalHrCurveCard(analysis = nocturnalHr, timeFormatter = timeFormatter)
+        }
 
         // 3. Ritmo circadiano y Plan de esta noche unificados
         CircadianAndTonightCard(
@@ -321,23 +328,47 @@ fun SleepDetailScreen(
             onOpenCoach = onOpenCoach
         )
 
-        // 4. Últimas 7 noches
+        // 4. Últimas 7 noches (interactiva)
         val mainNights = recentSleep.filter { it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES }.take(7)
         if (mainNights.isNotEmpty()) {
+            val orderedNights = remember(mainNights) { mainNights.reversed() }
+            var selectedNightIndex by remember(orderedNights) { mutableStateOf<Int?>(null) }
+            val dateLabelFormatter = remember { DateTimeFormatter.ofPattern("d MMM", Locale("es", "ES")) }
+
             CalmCard {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Últimas 7 noches",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = WhoopColors.OnSurface
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Últimas 7 noches",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WhoopColors.OnSurface
+                        )
+                        val selectedSession = selectedNightIndex?.let { orderedNights.getOrNull(it) }
+                        Text(
+                            text = if (selectedSession != null) {
+                                "${selectedSession.date.format(dateLabelFormatter)} · ${SleepDebtCalculator.formatDurationMinutes(selectedSession.totalSleepMinutes)}"
+                            } else {
+                                "Objetivo 8h"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (selectedSession != null) WhoopColors.RecoveryHigh else WhoopColors.OnSurfaceTertiary
+                        )
+                    }
                     Sleep7DaysChart(
-                        sessions = mainNights.reversed(),
-                        modifier = Modifier.fillMaxWidth().height(115.dp)
+                        sessions = orderedNights,
+                        selectedIndex = selectedNightIndex,
+                        onSelectIndex = { idx ->
+                            selectedNightIndex = if (selectedNightIndex == idx) null else idx
+                        },
+                        modifier = Modifier.fillMaxWidth().height(120.dp)
                     )
                 }
             }
@@ -369,7 +400,7 @@ private fun CompactStagePill(
         }
         Text(
             text = SleepDebtCalculator.formatDurationMinutes(minutes),
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = WhoopColors.OnSurface
         )
@@ -390,7 +421,7 @@ private fun NightlyVitalPill(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = accent
         )
@@ -528,7 +559,7 @@ private fun NocturnalHrCurveCard(
                 ) {
                     Text(
                         text = "${analysis.nocturnalRhrBpm} lpm",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = WhoopColors.OnSurface
                     )
@@ -626,13 +657,13 @@ private fun CircadianAndTonightCard(
                 ) {
                     Text(
                         text = "Regularidad ${regularity.regularityScore}% · ±${regularity.combinedDriftMin}m",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Medium,
                         color = WhoopColors.Sleep
                     )
                     Text(
                         text = "${regularity.avgBedtimeFormatted} → ${regularity.avgWakeTimeFormatted}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = WhoopColors.OnSurfaceSecondary
                     )
                 }
@@ -686,28 +717,39 @@ private fun CircadianAndTonightCard(
 @Composable
 private fun Sleep7DaysChart(
     sessions: List<SleepSessionEntity>,
+    selectedIndex: Int?,
+    onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (sessions.isEmpty()) return
 
     val maxHours = 10f
     val targetHours = 8.0f
-    val dayFormatter = DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault())
+    val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEEE", Locale("es", "ES")) }
 
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(sessions) {
+            detectTapGestures { offset ->
+                val count = sessions.size.coerceAtLeast(1)
+                val colW = size.width.toFloat() / count
+                val tapped = (offset.x / colW).toInt().coerceIn(0, sessions.lastIndex)
+                onSelectIndex(tapped)
+            }
+        }
+    ) {
         val w = size.width
         val h = size.height
-        val bottomMargin = 18.dp.toPx()
+        val bottomMargin = 8.dp.toPx()
         val chartH = h - bottomMargin
         val count = sessions.size
-        val barWidth = (w / count.coerceAtLeast(1)) * 0.42f
+        val barWidth = (w / count.coerceAtLeast(1)) * 0.44f
 
         val targetY = chartH - (targetHours / maxHours) * chartH
         drawLine(
-            color = Color.White.copy(alpha = 0.22f),
+            color = Color.White.copy(alpha = 0.20f),
             start = Offset(0f, targetY),
             end = Offset(w, targetY),
-            strokeWidth = 1.5.dp.toPx(),
+            strokeWidth = 1.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
         )
 
@@ -718,17 +760,22 @@ private fun Sleep7DaysChart(
             val left = centerX - barWidth / 2
             val top = chartH - barH
 
-            val barColor = when {
+            val baseColor = when {
                 hours >= 7.5f -> WhoopColors.RecoveryHigh
                 hours >= 6.0f -> WhoopColors.Sleep
                 else -> WhoopColors.Warning
+            }
+            val barColor = if (selectedIndex != null && selectedIndex != i) {
+                baseColor.copy(alpha = 0.35f)
+            } else {
+                baseColor
             }
 
             drawRoundRect(
                 color = barColor,
                 topLeft = Offset(left, top),
                 size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
             )
         }
     }
@@ -737,11 +784,17 @@ private fun Sleep7DaysChart(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceAround
     ) {
-        sessions.forEach { s ->
+        sessions.forEachIndexed { i, s ->
+            val isSelected = selectedIndex == i
             Text(
                 text = s.date.format(dayFormatter).uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = WhoopColors.OnSurfaceTertiary
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                color = if (isSelected) WhoopColors.RecoveryHigh else WhoopColors.OnSurfaceTertiary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onSelectIndex(i) }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
     }

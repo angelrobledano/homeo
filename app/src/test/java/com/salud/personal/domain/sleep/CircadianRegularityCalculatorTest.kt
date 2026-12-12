@@ -84,4 +84,21 @@ class CircadianRegularityCalculatorTest {
         assertTrue(result.combinedDriftMin > 45)
         assertTrue(result.regularityScore < 60)
     }
+
+    @Test
+    fun calculate_ignoresLongAfternoonNapStartingBetweenNoonAnd6Pm() {
+        val base = LocalDate.of(2026, 12, 1)
+        val sessions = listOf(
+            sleepNight(base, LocalTime.of(23, 30), base.plusDays(1), LocalTime.of(7, 30)),
+            sleepNight(base.plusDays(1), LocalTime.of(23, 40), base.plusDays(2), LocalTime.of(7, 35)),
+            sleepNight(base.plusDays(2), LocalTime.of(23, 35), base.plusDays(3), LocalTime.of(7, 25)),
+            // Siesta larga de 3.5h iniciada a las 14:30 — no debe hundir la regularidad nocturna
+            sleepNight(base.plusDays(3), LocalTime.of(14, 30), base.plusDays(3), LocalTime.of(18, 0), totalMinutes = 210)
+        )
+
+        val result = CircadianRegularityCalculator.calculate(sessions, zoneId = zone)
+        assertEquals(3, result.nightsAnalyzed)
+        assertEquals(RegularityTier.VERY_REGULAR, result.tier)
+        assertTrue(result.regularityScore >= 90)
+    }
 }

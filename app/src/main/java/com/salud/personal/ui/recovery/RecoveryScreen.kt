@@ -22,13 +22,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,26 +36,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.salud.personal.R
 import com.salud.personal.domain.model.DayRestMode
 import com.salud.personal.domain.recovery.RecoveryCalculator
-import com.salud.personal.ui.components.WhoopProgressRing
-import com.salud.personal.ui.easyui.EasySpotlightCard
+import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.easyui.tactilePress
 import com.salud.personal.ui.theme.WhoopColors
 
 /**
- * Pantalla de recuperación y check-in matutino de sensaciones con estética EasyUI.
+ * Pantalla rápida de Check-in (<5 segundos):
+ * 1. Cabecera compacta con botón volver + estado estimado en vivo.
+ * 2. Tipo de día (Normal / Descanso / Malestar).
+ * 3. Sensaciones en botones táctiles 1–5 (sin sliders pesados).
+ * 4. Hábitos de ayer en chips compactos.
  */
 @Composable
 fun RecoveryScreen(
     currentRhr: Int = 50,
     baselineRhr: Int = 49,
     sleepHours: Double = 7.5,
+    initialEnergy: Int = 4,
+    initialSleepQuality: Int = 4,
+    initialSoreness: Int = 2,
+    initialReadiness: Int = 4,
     initialLateMeal: Boolean = false,
     initialLateCaffeine: Boolean = false,
     initialAlcohol: Boolean = false,
@@ -82,105 +86,91 @@ fun RecoveryScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var energy by remember { mutableFloatStateOf(4f) }
-    var sleepQuality by remember { mutableFloatStateOf(4f) }
-    var soreness by remember { mutableFloatStateOf(2f) }
-    var readiness by remember { mutableFloatStateOf(4f) }
+    var energy by remember(initialEnergy) { mutableIntStateOf(initialEnergy.coerceIn(1, 5)) }
+    var sleepQuality by remember(initialSleepQuality) { mutableIntStateOf(initialSleepQuality.coerceIn(1, 5)) }
+    var soreness by remember(initialSoreness) { mutableIntStateOf(initialSoreness.coerceIn(1, 5)) }
+    var readiness by remember(initialReadiness) { mutableIntStateOf(initialReadiness.coerceIn(1, 5)) }
 
-    var lateMeal by remember { mutableStateOf(initialLateMeal) }
-    var lateCaffeine by remember { mutableStateOf(initialLateCaffeine) }
-    var alcohol by remember { mutableStateOf(initialAlcohol) }
-    var highStress by remember { mutableStateOf(initialHighStress) }
-    var supplements by remember { mutableStateOf(initialSupplements) }
-    var screenBeforeBed by remember { mutableStateOf(initialScreenBeforeBed) }
+    var lateMeal by remember(initialLateMeal) { mutableStateOf(initialLateMeal) }
+    var lateCaffeine by remember(initialLateCaffeine) { mutableStateOf(initialLateCaffeine) }
+    var alcohol by remember(initialAlcohol) { mutableStateOf(initialAlcohol) }
+    var highStress by remember(initialHighStress) { mutableStateOf(initialHighStress) }
+    var supplements by remember(initialSupplements) { mutableStateOf(initialSupplements) }
+    var screenBeforeBed by remember(initialScreenBeforeBed) { mutableStateOf(initialScreenBeforeBed) }
     var selectedRestMode by remember(initialRestMode) { mutableStateOf(initialRestMode) }
 
     val recoveryResult = RecoveryCalculator.calculateRecovery(
         currentRhr = currentRhr,
         baselineRhr = baselineRhr,
         sleepHours = sleepHours,
-        subjectiveRating = readiness.toInt()
+        subjectiveRating = readiness
     )
-
     val recoveryColor = WhoopColors.recoveryColor(recoveryResult.score)
+    val statusWord = when {
+        selectedRestMode == DayRestMode.ILLNESS -> "Cuidado"
+        selectedRestMode == DayRestMode.REST_DAY -> "Descanso"
+        recoveryResult.score >= 67 -> "Óptimo"
+        recoveryResult.score >= 34 -> "Moderado"
+        else -> "Fatiga"
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(WhoopColors.Background)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (onBack != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start
-            ) {
+        // Cabecera limpia con retorno y píldora de recuperación en vivo
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
                 OutlinedButton(
                     onClick = onBack,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
                     modifier = Modifier.tactilePress(scaleDown = 0.94f)
                 ) {
-                    Text("← Volver a Hoy", color = WhoopColors.OnSurface)
+                    Text("← Hoy", color = WhoopColors.OnSurface)
                 }
+            } else {
+                Text(
+                    text = "Check-in",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = WhoopColors.OnSurface
+                )
             }
-        }
 
-        // Recovery Score Ring Card con EasyUI Spotlight
-        EasySpotlightCard(
-            spotlightAccent = recoveryColor,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = recoveryColor.copy(alpha = 0.14f)
             ) {
                 Text(
-                    text = "RECUPERACIÓN ESTIMADA",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                    text = "${recoveryResult.score}% · $statusWord",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
-                )
-
-                WhoopProgressRing(
-                    progress = recoveryResult.score / 100f,
-                    displayValue = "${recoveryResult.score}%",
-                    displayUnit = "ESTADO FÍSICO",
-                    accentColor = recoveryColor,
-                    trackColor = recoveryColor.copy(alpha = 0.15f),
-                    ringSize = 150.dp,
-                    strokeWidth = 10.dp
-                )
-
-                Text(
-                    text = "Factor principal: ${recoveryResult.primaryDriver}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WhoopColors.OnSurfaceTertiary
+                    color = recoveryColor,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
         }
 
-        // Check-in Sliders Card con EasyUI Spotlight
-        EasySpotlightCard(
-            spotlightAccent = WhoopColors.Strain,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // 1. Tipo de día
+        CalmCard {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "TIPO DE DÍA",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                    text = "Tipo de día",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
+                    color = WhoopColors.OnSurface
                 )
 
                 Row(
@@ -197,7 +187,10 @@ fun RecoveryScreen(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) accent.copy(alpha = 0.16f) else WhoopColors.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (selected) accent else WhoopColors.Outline),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) accent else Color.White.copy(alpha = 0.05f)
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 42.dp)
@@ -222,156 +215,114 @@ fun RecoveryScreen(
                         }
                     }
                 }
+            }
+        }
 
-                HorizontalDivider(color = WhoopColors.Outline)
-
+        // 2. Sensaciones (toque rápido 1-5)
+        CalmCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text(
-                    text = "CHECK-IN MATUTINO DE SENSACIONES",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                    text = "Sensaciones de hoy",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
+                    color = WhoopColors.OnSurface
                 )
 
-                CheckInSliderItem(
-                    label = "Nivel de energía subjetiva",
-                    value = energy,
-                    onValueChange = { energy = it }
+                RatingPillRow(
+                    label = "Energía",
+                    selectedValue = energy,
+                    accent = WhoopColors.RecoveryHigh,
+                    onSelect = { energy = it }
                 )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
-                HorizontalDivider(color = WhoopColors.Outline)
-
-                CheckInSliderItem(
-                    label = "Calidad percibida del sueño",
-                    value = sleepQuality,
-                    onValueChange = { sleepQuality = it }
+                RatingPillRow(
+                    label = "Calidad de sueño",
+                    selectedValue = sleepQuality,
+                    accent = WhoopColors.Sleep,
+                    onSelect = { sleepQuality = it }
                 )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
-                HorizontalDivider(color = WhoopColors.Outline)
-
-                CheckInSliderItem(
-                    label = "Dolor muscular / Fatiga (1=nada, 5=muy alto)",
-                    value = soreness,
-                    onValueChange = { soreness = it }
+                RatingPillRow(
+                    label = "Fatiga muscular",
+                    selectedValue = soreness,
+                    accent = WhoopColors.Warning,
+                    hint = "1 nada · 5 alta",
+                    onSelect = { soreness = it }
                 )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
-                HorizontalDivider(color = WhoopColors.Outline)
-
-                CheckInSliderItem(
-                    label = "Predisposición a entrenar fuerte",
-                    value = readiness,
-                    onValueChange = { readiness = it }
+                RatingPillRow(
+                    label = "Ganas de entrenar",
+                    selectedValue = readiness,
+                    accent = WhoopColors.Strain,
+                    onSelect = { readiness = it }
                 )
+            }
+        }
 
-                HorizontalDivider(color = WhoopColors.Outline)
-
-                // Diario de Hábitos estilo WHOOP Journal
+        // 3. Hábitos de ayer
+        CalmCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    text = "DIARIO DE HÁBITOS (IMPACTO EN DESCANSO)",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                    text = "Hábitos de ayer",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
+                    color = WhoopColors.OnSurface
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HabitToggleChip(
-                            icon = "🌙",
-                            title = "Cena tardía",
-                            subtitle = "<2h de dormir",
-                            selected = lateMeal,
-                            onToggle = { lateMeal = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HabitToggleChip(
-                            icon = "☕",
-                            title = "Cafeína tarde",
-                            subtitle = "> 17:00h",
-                            selected = lateCaffeine,
-                            onToggle = { lateCaffeine = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HabitToggleChip(
-                            icon = "🍷",
-                            title = "Alcohol",
-                            subtitle = "Consumo anoche",
-                            selected = alcohol,
-                            onToggle = { alcohol = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HabitToggleChip(
-                            icon = "⚡",
-                            title = "Estrés alto",
-                            subtitle = "Tensión mental",
-                            selected = highStress,
-                            onToggle = { highStress = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HabitToggleChip(
-                            icon = "💊",
-                            title = "Suplementos",
-                            subtitle = "Magnesio/Creatina",
-                            selected = supplements,
-                            onToggle = { supplements = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HabitToggleChip(
-                            icon = "📱",
-                            title = "Pantallas",
-                            subtitle = "Uso en la cama",
-                            selected = screenBeforeBed,
-                            onToggle = { screenBeforeBed = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitToggleChip("🌙", "Cena tardía", lateMeal, { lateMeal = it }, Modifier.weight(1f))
+                    HabitToggleChip("☕", "Cafeína tarde", lateCaffeine, { lateCaffeine = it }, Modifier.weight(1f))
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = {
-                        onSelectRestMode(selectedRestMode)
-                        onSaveCheckIn(
-                            energy.toInt(),
-                            sleepQuality.toInt(),
-                            soreness.toInt(),
-                            readiness.toInt(),
-                            lateMeal,
-                            lateCaffeine,
-                            alcohol,
-                            highStress,
-                            supplements,
-                            screenBeforeBed
-                        )
-                        Toast.makeText(context, "Check-in y hábitos guardados ✓", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.Strain),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .tactilePress(scaleDown = 0.94f)
-                ) {
-                    Text(
-                        text = "Guardar check-in de hoy",
-                        fontWeight = FontWeight.Bold,
-                        color = WhoopColors.Background
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitToggleChip("🍷", "Alcohol", alcohol, { alcohol = it }, Modifier.weight(1f))
+                    HabitToggleChip("⚡", "Estrés alto", highStress, { highStress = it }, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitToggleChip("💊", "Suplementos", supplements, { supplements = it }, Modifier.weight(1f))
+                    HabitToggleChip("📱", "Pantallas", screenBeforeBed, { screenBeforeBed = it }, Modifier.weight(1f))
                 }
             }
+        }
+
+        Button(
+            onClick = {
+                onSelectRestMode(selectedRestMode)
+                onSaveCheckIn(
+                    energy,
+                    sleepQuality,
+                    soreness,
+                    readiness,
+                    lateMeal,
+                    lateCaffeine,
+                    alcohol,
+                    highStress,
+                    supplements,
+                    screenBeforeBed
+                )
+                Toast.makeText(context, "Check-in guardado ✓", Toast.LENGTH_SHORT).show()
+                onBack?.invoke()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.RecoveryHigh),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .tactilePress(scaleDown = 0.96f)
+        ) {
+            Text(
+                text = "Guardar check-in",
+                fontWeight = FontWeight.Bold,
+                color = WhoopColors.Background
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -379,40 +330,62 @@ fun RecoveryScreen(
 }
 
 @Composable
-private fun CheckInSliderItem(
+private fun RatingPillRow(
     label: String,
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    selectedValue: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    hint: String? = null
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
                 color = WhoopColors.OnSurfaceSecondary
             )
-            Text(
-                text = "${value.toInt()}/5",
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                fontWeight = FontWeight.Bold,
-                color = WhoopColors.Strain
-            )
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WhoopColors.OnSurfaceTertiary
+                )
+            }
         }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = 1f..5f,
-            steps = 3,
-            colors = SliderDefaults.colors(
-                thumbColor = WhoopColors.Strain,
-                activeTrackColor = WhoopColors.Strain,
-                inactiveTrackColor = WhoopColors.Outline
-            )
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (1..5).forEach { score ->
+                val selected = score == selectedValue
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) accent.copy(alpha = 0.18f) else WhoopColors.SurfaceElevated,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (selected) accent else Color.White.copy(alpha = 0.05f)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelect(score) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "$score",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) accent else WhoopColors.OnSurfaceSecondary
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -420,20 +393,19 @@ private fun CheckInSliderItem(
 private fun HabitToggleChip(
     icon: String,
     title: String,
-    subtitle: String,
     selected: Boolean,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) WhoopColors.Strain.copy(alpha = 0.2f) else WhoopColors.SurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) WhoopColors.Strain.copy(alpha = 0.16f) else WhoopColors.SurfaceElevated,
         border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) WhoopColors.Strain else WhoopColors.Outline
+            width = 0.75.dp,
+            color = if (selected) WhoopColors.Strain else Color.White.copy(alpha = 0.05f)
         ),
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .tactilePress(scaleDown = 0.96f)
             .clickable { onToggle(!selected) }
     ) {
@@ -442,25 +414,18 @@ private fun HabitToggleChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(text = icon, fontSize = 16.sp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) WhoopColors.Strain else WhoopColors.OnSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = WhoopColors.OnSurfaceTertiary,
-                    maxLines = 1
-                )
-            }
+            Text(text = icon, fontSize = 15.sp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) WhoopColors.Strain else WhoopColors.OnSurface,
+                modifier = Modifier.weight(1f)
+            )
             if (selected) {
                 Text(
                     text = "✓",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = WhoopColors.Strain
                 )

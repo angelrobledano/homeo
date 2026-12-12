@@ -22,15 +22,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.salud.personal.domain.strain.StrainStatus
+import com.salud.personal.domain.strain.StrainTargetCalculator
 import com.salud.personal.domain.strain.StrainTargetRange
 import com.salud.personal.domain.training.TrainingLoadCalculator
 import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.theme.WhoopColors
-import java.util.Locale
 
 fun dailyLoadBadge(status: StrainStatus, isRestProtected: Boolean): Pair<String, Color> {
     if (isRestProtected) return "Pausada" to WhoopColors.OnSurfaceSecondary
@@ -276,15 +275,9 @@ fun ExerciseLoadBalanceCard(
                         text = if (isRestProtected) {
                             "Modo descanso"
                         } else {
-                            String.format(
-                                Locale.US,
-                                "%.1f / %.0f–%.0f",
-                                currentDayStrain,
-                                dayTarget.minStrain,
-                                dayTarget.maxStrain
-                            )
+                            StrainTargetCalculator.formatDailyLoadDelta(currentDayStrain, dayTarget)
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = WhoopColors.OnSurfaceSecondary
                     )
                 }
@@ -324,7 +317,7 @@ fun ExerciseLoadBalanceCard(
                         } else {
                             "${weeklyAssessment.historyDays}/14d"
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = WhoopColors.OnSurfaceSecondary
                     )
                 }

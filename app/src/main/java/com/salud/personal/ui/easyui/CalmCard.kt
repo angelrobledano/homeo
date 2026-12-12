@@ -22,9 +22,9 @@ import com.salud.personal.ui.theme.WhoopColors
 @Composable
 fun CalmCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(22.dp),
     backgroundColor: Color = WhoopColors.Surface,
-    borderColor: Color = WhoopColors.Outline,
+    borderColor: Color = Color.White.copy(alpha = 0.055f),
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -32,7 +32,7 @@ fun CalmCard(
         .fillMaxWidth()
         .clip(shape)
         .background(backgroundColor, shape)
-        .border(1.dp, borderColor, shape)
+        .border(0.75.dp, borderColor, shape)
 
     val finalModifier = if (onClick != null) {
         baseModifier

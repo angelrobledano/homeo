@@ -26,27 +26,27 @@ import com.salud.personal.ui.theme.WhoopColors
 @Composable
 fun EasySpotlightCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     backgroundColor: Color = WhoopColors.Surface,
     spotlightAccent: Color? = null,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.75.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val borderBrush = if (spotlightAccent != null) {
         Brush.verticalGradient(
             colors = listOf(
-                spotlightAccent.copy(alpha = 0.45f),
-                WhoopColors.SpotlightBorderMid.copy(alpha = 0.5f),
-                WhoopColors.SpotlightBorderBottom.copy(alpha = 0.2f)
+                spotlightAccent.copy(alpha = 0.30f),
+                WhoopColors.SpotlightBorderMid.copy(alpha = 0.35f),
+                Color.White.copy(alpha = 0.04f)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                WhoopColors.SpotlightBorderTop.copy(alpha = 0.5f),
-                WhoopColors.SpotlightBorderMid.copy(alpha = 0.4f),
-                WhoopColors.SpotlightBorderDark.copy(alpha = 0.2f)
+                WhoopColors.SpotlightBorderTop.copy(alpha = 0.35f),
+                WhoopColors.SpotlightBorderMid.copy(alpha = 0.25f),
+                Color.White.copy(alpha = 0.04f)
             )
         )
     }
@@ -54,10 +54,10 @@ fun EasySpotlightCard(
     val backgroundBrush = if (spotlightAccent != null) {
         Brush.radialGradient(
             colors = listOf(
-                spotlightAccent.copy(alpha = 0.08f),
+                spotlightAccent.copy(alpha = 0.07f),
                 backgroundColor
             ),
-            radius = 600f
+            radius = 640f
         )
     } else {
         Brush.verticalGradient(

@@ -8,14 +8,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -50,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -73,6 +76,7 @@ import com.salud.personal.domain.recovery.RecoveryCalculator
 import com.salud.personal.domain.sleep.SleepDebtCalculator
 import com.salud.personal.domain.strain.StrainTargetCalculator
 import com.salud.personal.domain.training.TrainingLoadCalculator
+import com.salud.personal.domain.training.WorkoutNameFormatter
 import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import com.salud.personal.domain.vitals.VitalsBaselineCalculator
 import com.salud.personal.ui.components.ExerciseLoadBalanceCard
@@ -362,47 +366,86 @@ fun HoyContent(
                 onClick = onOpenWorkouts
             )
 
-            // 4. Cuadrícula 2x2 limpia: Peso | Vitales | Check-in | Acostarse
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val weightText = state.latestMeasurement?.let {
-                    String.format(Locale.US, "%.1f kg", it.weightKg)
-                } ?: "-- kg"
-                val deltaText = state.delta7DaysKg?.let {
-                    "${DashboardFormatting.formatDelta(it)} · 7d"
-                } ?: "Báscula"
+            // 4. Cuadrícula 2x2 unificada en una sola tarjeta serena: Peso | Vitales | Check-in | Acostarse
+            val weightText = state.latestMeasurement?.let {
+                String.format(Locale.US, "%.1f kg", it.weightKg)
+            } ?: "-- kg"
+            val deltaText = state.delta7DaysKg?.let {
+                "${DashboardFormatting.formatDelta(it)} · 7d"
+            } ?: "Báscula"
 
-                QuickTileCard(
-                    title = "Peso",
-                    value = weightText,
-                    subtitle = deltaText,
-                    accent = WhoopColors.Weight,
-                    onClick = onOpenTrends,
-                    modifier = Modifier.weight(1f)
-                )
+            val alertCount = vitalsResult.alerts.size
+            val vitalsValue = when {
+                vitalsResult.totalMetricsEvaluated == 0 -> "--"
+                alertCount == 0 -> "En rango ✓"
+                alertCount == 1 -> "1 aviso"
+                else -> "$alertCount avisos"
+            }
+            val vitalsColor = when {
+                vitalsResult.totalMetricsEvaluated == 0 -> WhoopColors.OnSurfaceTertiary
+                alertCount == 0 -> WhoopColors.RecoveryHigh
+                else -> WhoopColors.Warning
+            }
+            val checkedIn = todayCheckIn?.calculatedRecoveryScore != null
 
-                val alertCount = vitalsResult.alerts.size
-                val vitalsValue = when {
-                    vitalsResult.totalMetricsEvaluated == 0 -> "--"
-                    alertCount == 0 -> "En rango ✓"
-                    alertCount == 1 -> "1 aviso"
-                    else -> "$alertCount avisos"
+            CalmCard {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        UnifiedGridCell(
+                            title = "Peso",
+                            value = weightText,
+                            subtitle = deltaText,
+                            accent = WhoopColors.Weight,
+                            onClick = onOpenTrends,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VerticalDivider(
+                            color = Color.White.copy(alpha = 0.06f),
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                        UnifiedGridCell(
+                            title = "Vitales",
+                            value = vitalsValue,
+                            subtitle = if (alertCount > 0) "Toca para ver" else "${vitalsResult.metricsInBaseline} estables",
+                            accent = vitalsColor,
+                            onClick = if (alertCount > 0) { { showVitalAlertLine = !showVitalAlertLine } } else onOpenTrends,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        UnifiedGridCell(
+                            title = "Check-in",
+                            value = if (checkedIn) "Hecho ✓" else "Registrar →",
+                            subtitle = if (checkedIn) "Hábitos de hoy" else "Sensaciones",
+                            accent = if (checkedIn) WhoopColors.RecoveryHigh else WhoopColors.Strain,
+                            onClick = onOpenCheckIn,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VerticalDivider(
+                            color = Color.White.copy(alpha = 0.06f),
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                        UnifiedGridCell(
+                            title = "Acostarse",
+                            value = targetBedtime,
+                            subtitle = "Guía Coach →",
+                            accent = WhoopColors.Sleep,
+                            onClick = onOpenCoach,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-                val vitalsColor = when {
-                    vitalsResult.totalMetricsEvaluated == 0 -> WhoopColors.OnSurfaceTertiary
-                    alertCount == 0 -> WhoopColors.RecoveryHigh
-                    else -> WhoopColors.Warning
-                }
-                QuickTileCard(
-                    title = "Vitales",
-                    value = vitalsValue,
-                    subtitle = if (alertCount > 0) "Toca para ver" else "${vitalsResult.metricsInBaseline} estables",
-                    accent = vitalsColor,
-                    onClick = if (alertCount > 0) { { showVitalAlertLine = !showVitalAlertLine } } else onOpenTrends,
-                    modifier = Modifier.weight(1f)
-                )
             }
 
             AnimatedVisibility(visible = showVitalAlertLine && vitalsResult.alerts.isNotEmpty()) {
@@ -416,53 +459,7 @@ fun HoyContent(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val checkedIn = todayCheckIn?.calculatedRecoveryScore != null
-                QuickTileCard(
-                    title = "Check-in",
-                    value = if (checkedIn) "Hecho ✓" else "Registrar →",
-                    subtitle = if (checkedIn) "Hábitos de hoy" else "Sensaciones",
-                    accent = if (checkedIn) WhoopColors.RecoveryHigh else WhoopColors.Strain,
-                    onClick = onOpenCheckIn,
-                    modifier = Modifier.weight(1f)
-                )
-
-                QuickTileCard(
-                    title = "Acostarse",
-                    value = targetBedtime,
-                    subtitle = "Guía Coach →",
-                    accent = WhoopColors.Sleep,
-                    onClick = onOpenCoach,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // 5. Vitales nocturnos extra (solo si existen en Health Connect)
-            if (todayNightlyVitals != null && (todayNightlyVitals.hrvRmssdMs != null || todayNightlyVitals.spo2AvgPct != null || todayNightlyVitals.respiratoryRateRpm != null)) {
-                CalmCard(onClick = onOpenSleepDetail) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        todayNightlyVitals.hrvRmssdMs?.let {
-                            MiniStat("HRV", "${it.toInt()} ms", WhoopColors.Sleep)
-                        }
-                        todayNightlyVitals.spo2AvgPct?.let {
-                            MiniStat("SpO₂", "${String.format(Locale.US, "%.1f", it)}%", WhoopColors.Strain)
-                        }
-                        todayNightlyVitals.respiratoryRateRpm?.let {
-                            MiniStat("Resp.", "${String.format(Locale.US, "%.1f", it)} rpm", WhoopColors.OnSurface)
-                        }
-                    }
-                }
-            }
-
-            // 6. Sesiones de hoy (compacto, solo si hay actividad hoy)
+            // 5. Sesiones de hoy (compacto, solo si hay actividad hoy)
             if (actualTodayWorkouts.isNotEmpty()) {
                 CalmCard(onClick = onOpenWorkouts) {
                     Column(
@@ -494,7 +491,7 @@ fun HoyContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = session.name,
+                                    text = WorkoutNameFormatter.cleanDisplayName(session.name, session.type),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = WhoopColors.OnSurface,
                                     maxLines = 1,
@@ -503,7 +500,7 @@ fun HoyContent(
                                 )
                                 Text(
                                     text = "${session.durationMinutes.roundToInt()} min",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = WhoopColors.OnSurfaceSecondary
                                 )
                             }
@@ -702,7 +699,7 @@ private fun TodayHeroCard(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "$recoveryScore%",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 color = ringColor
                             )
@@ -815,7 +812,7 @@ private fun HeroMetricRow(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = valueColor
         )
@@ -823,7 +820,7 @@ private fun HeroMetricRow(
 }
 
 @Composable
-private fun QuickTileCard(
+private fun UnifiedGridCell(
     title: String,
     value: String,
     subtitle: String,
@@ -831,57 +828,31 @@ private fun QuickTileCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    CalmCard(
-        onClick = onClick,
+    Column(
         modifier = modifier
+            .clickable { onClick() }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = WhoopColors.OnSurfaceTertiary
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                fontWeight = FontWeight.Bold,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = WhoopColors.OnSurfaceSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniStat(
-    label: String,
-    value: String,
-    color: Color
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
             color = WhoopColors.OnSurfaceTertiary
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = color
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = WhoopColors.OnSurfaceSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

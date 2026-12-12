@@ -49,7 +49,15 @@ object CircadianRegularityCalculator {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): CircadianRegularityResult {
         val validNights = sessions
-            .filter { it.totalSleepMinutes >= MIN_MAIN_SLEEP_MINUTES && it.endTime.isAfter(it.startTime) }
+            .filter { session ->
+                if (session.totalSleepMinutes < MIN_MAIN_SLEEP_MINUTES || !session.endTime.isAfter(session.startTime)) {
+                    return@filter false
+                }
+                val startZdt = session.startTime.atZone(zoneId)
+                // Excluye siestas diurnas largas iniciadas entre las 12:00 y las 17:59
+                val startMinutesFromNoon = minutesFromNoon(startZdt.hour, startZdt.minute)
+                startMinutesFromNoon >= 360
+            }
             .sortedByDescending { it.date }
             .take(maxNights)
             .sortedBy { it.date }
