@@ -30,8 +30,8 @@
     <string name="nav_coach">Coach</string>
 
     <!-- Rest Modes & Nightly Vitals -->
-    <string name="rest_mode_normal">Equilibrio</string>
-    <string name="rest_mode_rest">Día de descanso</string>
+    <string name="rest_mode_normal">Normal</string>
+    <string name="rest_mode_rest">Descanso</string>
     <string name="rest_mode_illness">Malestar</string>
     <string name="rest_mode_banner_rest">Modo descanso activo: objetivos de carga en pausa para priorizar tu recuperación.</string>
     <string name="rest_mode_banner_illness">Modo cuidado activo: prioriza reposo, hidratación y acostarte temprano hoy.</string>

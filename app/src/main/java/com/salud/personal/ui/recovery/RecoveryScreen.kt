@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,11 +34,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.salud.personal.R
+import com.salud.personal.domain.model.DayRestMode
 import com.salud.personal.domain.recovery.RecoveryCalculator
 import com.salud.personal.ui.components.WhoopProgressRing
 import com.salud.personal.ui.easyui.EasySpotlightCard
@@ -58,6 +64,8 @@ fun RecoveryScreen(
     initialHighStress: Boolean = false,
     initialSupplements: Boolean = false,
     initialScreenBeforeBed: Boolean = false,
+    initialRestMode: DayRestMode = DayRestMode.NORMAL,
+    onSelectRestMode: (DayRestMode) -> Unit = {},
     onSaveCheckIn: (
         energy: Int,
         sleepQuality: Int,
@@ -85,6 +93,7 @@ fun RecoveryScreen(
     var highStress by remember { mutableStateOf(initialHighStress) }
     var supplements by remember { mutableStateOf(initialSupplements) }
     var screenBeforeBed by remember { mutableStateOf(initialScreenBeforeBed) }
+    var selectedRestMode by remember(initialRestMode) { mutableStateOf(initialRestMode) }
 
     val recoveryResult = RecoveryCalculator.calculateRecovery(
         currentRhr = currentRhr,
@@ -167,6 +176,55 @@ fun RecoveryScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                Text(
+                    text = "TIPO DE DÍA",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = WhoopColors.OnSurfaceSecondary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DayRestMode.entries.forEach { mode ->
+                        val selected = mode == selectedRestMode
+                        val (label, accent) = when (mode) {
+                            DayRestMode.NORMAL -> stringResource(R.string.rest_mode_normal) to WhoopColors.RecoveryHigh
+                            DayRestMode.REST_DAY -> stringResource(R.string.rest_mode_rest) to WhoopColors.Sleep
+                            DayRestMode.ILLNESS -> stringResource(R.string.rest_mode_illness) to WhoopColors.Warning
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) accent.copy(alpha = 0.16f) else WhoopColors.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (selected) accent else WhoopColors.Outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedRestMode = mode
+                                    onSelectRestMode(mode)
+                                }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) accent else WhoopColors.OnSurfaceSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = WhoopColors.Outline)
+
                 Text(
                     text = "CHECK-IN MATUTINO DE SENSACIONES",
                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
@@ -286,6 +344,7 @@ fun RecoveryScreen(
 
                 Button(
                     onClick = {
+                        onSelectRestMode(selectedRestMode)
                         onSaveCheckIn(
                             energy.toInt(),
                             sleepQuality.toInt(),

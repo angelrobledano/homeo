@@ -30,9 +30,9 @@
     <string name="nav_coach">Coach</string>
 
     <!-- Rest Modes & Nightly Vitals -->
-    <string name="rest_mode_normal">Balance</string>
-    <string name="rest_mode_rest">Rest Day</string>
-    <string name="rest_mode_illness">Recovery Care</string>
+    <string name="rest_mode_normal">Normal</string>
+    <string name="rest_mode_rest">Rest</string>
+    <string name="rest_mode_illness">Unwell</string>
     <string name="rest_mode_banner_rest">Rest day active: activity targets paused to prioritize recovery.</string>
     <string name="rest_mode_banner_illness">Recovery care active: prioritize full rest, hydration, and early sleep.</string>
     <string name="sleep_hypnogram_title">CHRONOLOGICAL HYPNOGRAM</string>

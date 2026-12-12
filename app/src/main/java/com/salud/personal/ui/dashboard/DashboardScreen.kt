@@ -338,19 +338,14 @@ fun HoyContent(
                 }
             )
 
-            // 2. Selector compacto de modo del día (1 línea)
-            DayRestModeSelector(
-                currentMode = dayRestMode,
-                onSelectMode = onSelectRestMode
-            )
-
-            // 3. Tarjeta Hero Única (Anillo + 3 datos clave clicables)
+            // 2. Tarjeta Hero Única (Anillo + 3 datos clave clicables)
             TodayHeroCard(
                 recoveryScore = todayRecoveryScore,
                 sleep = state.todaySleep,
                 nocturnalRhr = realNocturnalRhr,
                 steps = state.todayActivity?.steps,
                 dayRestMode = dayRestMode,
+                onResetRestMode = { onSelectRestMode(DayRestMode.NORMAL) },
                 onOpenCheckIn = onOpenCheckIn,
                 onOpenSleepDetail = onOpenSleepDetail,
                 onOpenTrends = onOpenTrends,
@@ -640,57 +635,13 @@ private fun WatchDeviceBar(
 }
 
 @Composable
-private fun DayRestModeSelector(
-    currentMode: DayRestMode,
-    onSelectMode: (DayRestMode) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = WhoopColors.Surface,
-        border = BorderStroke(1.dp, WhoopColors.Outline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DayRestMode.entries.forEach { mode ->
-                val selected = mode == currentMode
-                val (label, accent) = when (mode) {
-                    DayRestMode.NORMAL -> stringResource(R.string.rest_mode_normal) to WhoopColors.RecoveryHigh
-                    DayRestMode.REST_DAY -> stringResource(R.string.rest_mode_rest) to WhoopColors.Sleep
-                    DayRestMode.ILLNESS -> stringResource(R.string.rest_mode_illness) to WhoopColors.Warning
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
-                        .clickable { onSelectMode(mode) }
-                        .padding(vertical = 8.dp)
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) accent else WhoopColors.OnSurfaceTertiary,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TodayHeroCard(
     recoveryScore: Int,
     sleep: SleepSessionEntity?,
     nocturnalRhr: Int?,
     steps: Int?,
     dayRestMode: DayRestMode,
+    onResetRestMode: () -> Unit,
     onOpenCheckIn: () -> Unit,
     onOpenSleepDetail: () -> Unit,
     onOpenTrends: () -> Unit,
@@ -806,16 +757,37 @@ private fun TodayHeroCard(
                     color = ringColor.copy(alpha = 0.12f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = if (dayRestMode == DayRestMode.ILLNESS) {
-                            "Modo cuidado · prioridad reposo e hidratación"
-                        } else {
-                            "Modo descanso · objetivos de carga pausados"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ringColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (dayRestMode == DayRestMode.ILLNESS) {
+                                "Malestar · prioridad reposo"
+                            } else {
+                                "Descanso · carga diaria pausada"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ringColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ringColor.copy(alpha = 0.18f),
+                            modifier = Modifier.clickable { onResetRestMode() }
+                        ) {
+                            Text(
+                                text = "Quitar",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ringColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

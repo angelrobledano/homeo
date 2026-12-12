@@ -60,6 +60,26 @@ fun MainNavHost(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val todayCheckIn by (database?.dailyCheckInDao()?.observeCheckInForDate(LocalDate.now()) ?: flowOf(null)).collectAsState(initial = null)
+    val persistRestMode: (DayRestMode, Double, Int?) -> Unit = { newMode, fallbackSleepHours, fallbackRhr ->
+        if (database != null) {
+            coroutineScope.launch {
+                val today = LocalDate.now()
+                val existing = database.dailyCheckInDao().getCheckInForDate(today)
+                val updated = existing?.copy(restMode = newMode.storageKey) ?: DailyCheckInEntity(
+                    date = today,
+                    energyRating = 3,
+                    sleepQualityRating = 3,
+                    muscleSorenessRating = 2,
+                    readinessRating = 3,
+                    sleepHours = fallbackSleepHours,
+                    restingHeartRate = fallbackRhr,
+                    calculatedRecoveryScore = null,
+                    restMode = newMode.storageKey
+                )
+                database.dailyCheckInDao().insertOrUpdate(updated)
+            }
+        }
+    }
 
     val topLevelRoutes = remember { TopLevelDestination.entries.map { it.route }.toSet() }
 
@@ -175,24 +195,8 @@ fun MainNavHost(
                 dayRestMode = dayRestMode,
                 targetBedtime = coachSnap?.targetBedtime ?: "23:00",
                 onSelectRestMode = { newMode ->
-                    if (database != null) {
-                        coroutineScope.launch {
-                            val today = LocalDate.now()
-                            val existing = database.dailyCheckInDao().getCheckInForDate(today)
-                            val updated = existing?.copy(restMode = newMode.storageKey) ?: DailyCheckInEntity(
-                                date = today,
-                                energyRating = 3,
-                                sleepQualityRating = 3,
-                                muscleSorenessRating = 2,
-                                readinessRating = 3,
-                                sleepHours = allSleeps.firstOrNull { it.date == today }?.let { it.totalSleepMinutes / 60.0 } ?: 7.5,
-                                restingHeartRate = todayNightlyVitals?.restingHeartRateBpm,
-                                calculatedRecoveryScore = null,
-                                restMode = newMode.storageKey
-                            )
-                            database.dailyCheckInDao().insertOrUpdate(updated)
-                        }
-                    }
+                    val fallbackSleep = allSleeps.firstOrNull { it.date == LocalDate.now() }?.let { it.totalSleepMinutes / 60.0 } ?: 7.5
+                    persistRestMode(newMode, fallbackSleep, todayNightlyVitals?.restingHeartRateBpm)
                 }
             )
         }
@@ -338,6 +342,10 @@ fun MainNavHost(
                 initialHighStress = todayCheckIn?.highStress ?: false,
                 initialSupplements = todayCheckIn?.supplements ?: false,
                 initialScreenBeforeBed = todayCheckIn?.screenBeforeBed ?: false,
+                initialRestMode = DayRestMode.fromStorageKey(todayCheckIn?.restMode),
+                onSelectRestMode = { newMode ->
+                    persistRestMode(newMode, realSleepHours, realRhr)
+                },
                 onSaveCheckIn = { energy, sleepQuality, soreness, readiness, lateMeal, lateCaffeine, alcohol, highStress, supplements, screenBeforeBed ->
                     if (database != null) {
                         val score = RecoveryCalculator.calculateRecovery(
@@ -347,9 +355,12 @@ fun MainNavHost(
                             subjectiveRating = readiness
                         ).score
                         coroutineScope.launch {
+                            val today = LocalDate.now()
+                            val currentRestMode = database.dailyCheckInDao().getCheckInForDate(today)?.restMode
+                                ?: DayRestMode.NORMAL.storageKey
                             database.dailyCheckInDao().insertOrUpdate(
                                 DailyCheckInEntity(
-                                    date = LocalDate.now(),
+                                    date = today,
                                     energyRating = energy,
                                     sleepQualityRating = sleepQuality,
                                     muscleSorenessRating = soreness,
@@ -363,7 +374,7 @@ fun MainNavHost(
                                     highStress = highStress,
                                     supplements = supplements,
                                     screenBeforeBed = screenBeforeBed,
-                                    restMode = todayCheckIn?.restMode ?: DayRestMode.NORMAL.storageKey
+                                    restMode = currentRestMode
                                 )
                             )
                         }
