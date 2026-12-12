@@ -45,13 +45,12 @@ object VitalsBaselineCalculator {
             val avg = if (rhrHistory.isNotEmpty()) rhrHistory.average() else todayRhr.toDouble()
             val minRange = (avg - 3.0).roundToInt().coerceAtLeast(35)
             val maxRange = (avg + 3.0).roundToInt()
-            val inRange = todayRhr in minRange..maxRange
+            val inRange = todayRhr <= maxRange
             val alert = when {
-                todayRhr > maxRange -> "FC en reposo ${todayRhr - maxRange} bpm sobre el rango habitual (posible fatiga o estrés)"
-                todayRhr < minRange -> "FC en reposo ${minRange - todayRhr} bpm bajo rango (recuperación muy profunda)"
+                todayRhr > maxRange -> "FC reposo +${todayRhr - maxRange} lpm sobre tu rango"
                 else -> null
             }
-            if (alert != null && todayRhr > maxRange) alerts.add(alert)
+            if (alert != null) alerts.add(alert)
 
             evaluations.add(
                 MetricBaselineEvaluation(
@@ -69,10 +68,10 @@ object VitalsBaselineCalculator {
             val avg = if (sleepHistory.isNotEmpty()) sleepHistory.average() else todaySleepHours
             val minRange = (avg - 0.75).coerceAtLeast(4.0)
             val maxRange = avg + 0.75
-            val inRange = todaySleepHours in minRange..maxRange
+            val inRange = todaySleepHours >= minRange
             val alert = if (todaySleepHours < minRange) {
                 val deficitMin = ((minRange - todaySleepHours) * 60).roundToInt()
-                "Sueño ${deficitMin}m por debajo de tu rango base"
+                "Sueño -${deficitMin}m bajo tu rango"
             } else null
             if (alert != null) alerts.add(alert)
 

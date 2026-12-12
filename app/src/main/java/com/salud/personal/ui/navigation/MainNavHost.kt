@@ -133,6 +133,7 @@ fun MainNavHost(
             val allNightlyVitals by (database?.nightlyVitalsDao()?.getAll() ?: flowOf(emptyList())).collectAsState(emptyList())
             val todayNightlyVitals = allNightlyVitals.firstOrNull { it.date == LocalDate.now() } ?: allNightlyVitals.firstOrNull()
             val dayRestMode = DayRestMode.fromStorageKey(todayCheckIn?.restMode)
+            val coachSnap = coachViewModel?.snapshot?.collectAsState()?.value
 
             HoyScreen(
                 viewModel = dashboardViewModel,
@@ -154,6 +155,13 @@ fun MainNavHost(
                         restoreState = true
                     }
                 },
+                onOpenTrends = {
+                    navController.navigate(TopLevelDestination.PROGRESO.route) {
+                        popUpTo(TopLevelDestination.HOY.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
                 onOpenCoach = { navController.navigate("coach") },
                 onSync = onSyncHealthConnect,
                 todayCheckIn = todayCheckIn,
@@ -165,6 +173,7 @@ fun MainNavHost(
                 todayNightlyVitals = todayNightlyVitals,
                 allNightlyVitals = allNightlyVitals,
                 dayRestMode = dayRestMode,
+                targetBedtime = coachSnap?.targetBedtime ?: "23:00",
                 onSelectRestMode = { newMode ->
                     if (database != null) {
                         coroutineScope.launch {
@@ -208,12 +217,17 @@ fun MainNavHost(
             )
         }
         composable(TopLevelDestination.ENTRENAMIENTO.route) {
+            val dashState by dashboardViewModel.uiState.collectAsState()
+            val todaySteps = dashState.todayActivity?.steps ?: 0
+            val todayDistanceMeters = dashState.todayActivity?.distanceMeters ?: 0
             if (workoutViewModel != null) {
                 val workouts by workoutViewModel.workouts.collectAsState()
                 val activeWorkout by workoutViewModel.activeWorkout.collectAsState()
                 WorkoutScreen(
                     workouts = workouts,
                     activeWorkout = activeWorkout,
+                    todaySteps = todaySteps,
+                    todayDistanceMeters = todayDistanceMeters,
                     onStartWorkout = { type, name -> workoutViewModel.startWorkout(type, name) },
                     onFinishWorkout = { rpe, notes -> workoutViewModel.finishWorkout(rpe, notes) },
                     onCancelWorkout = { workoutViewModel.cancelWorkout() },
@@ -225,6 +239,8 @@ fun MainNavHost(
                 )
             } else {
                 WorkoutScreen(
+                    todaySteps = todaySteps,
+                    todayDistanceMeters = todayDistanceMeters,
                     onOpenGpsWalk = { navController.navigate("walk_tracking") },
                     onSyncHealthConnect = onSyncHealthConnect
                 )

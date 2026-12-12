@@ -50,6 +50,27 @@ class VitalsBaselineCalculatorTest {
         assertEquals(3, result.metricsInBaseline)
         assertFalse(result.allInBaseline)
         assertEquals(1, result.alerts.size)
-        assertTrue(result.alerts.first().contains("FC en reposo"))
+        assertTrue(result.alerts.first().contains("FC reposo"))
+    }
+
+    @Test
+    fun testLowerRhrAndExtraSleepCountAsHealthyInBaseline() {
+        val rhrHistory = listOf(58, 59, 60, 59) // range ~56..62
+        val sleepHistory = listOf(8.0, 8.2, 8.5, 8.3) // min ~7.5h
+
+        val result = VitalsBaselineCalculator.evaluate(
+            todayRhr = 54,
+            rhrHistory = rhrHistory,
+            todaySleepHours = 9.5,
+            sleepHistory = sleepHistory,
+            todayRestorativePct = 35,
+            restorativeHistory = listOf(30, 32, 34),
+            todayWeightKg = 80.0,
+            weightHistory = listOf(80.0, 80.2)
+        )
+
+        assertEquals(4, result.metricsInBaseline)
+        assertTrue(result.allInBaseline)
+        assertTrue(result.alerts.isEmpty())
     }
 }

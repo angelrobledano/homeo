@@ -1,37 +1,26 @@
 package com.salud.personal.ui.workout
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -40,7 +29,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,57 +36,56 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
 import com.salud.personal.data.local.entity.WorkoutType
+import com.salud.personal.domain.sleep.SleepDebtCalculator
 import com.salud.personal.domain.training.TrainingLoadCalculator
-import com.salud.personal.ui.dashboard.DashboardFormatting
-import com.salud.personal.ui.easyui.EasyNumberTicker
+import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.easyui.EasySpotlightCard
 import com.salud.personal.ui.easyui.tactilePress
 import com.salud.personal.ui.theme.SaludPersonalTheme
 import com.salud.personal.ui.theme.WhoopColors
 import kotlinx.coroutines.delay
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.roundToInt
 
-enum class WorkoutTimeFilter(val label: String, val days: Long?, val cardTitle: String) {
-    LAST_7_DAYS("7 días", 7L, "CARGA DE ENTRENAMIENTO (7 DÍAS)"),
-    LAST_30_DAYS("30 días", 30L, "CARGA DE ENTRENAMIENTO (30 DÍAS)"),
-    ALL("Histórico", null, "CARGA TOTAL ACUMULADA")
+enum class WorkoutTimeFilter(val label: String, val days: Long?) {
+    LAST_7_DAYS("7d", 7L),
+    LAST_30_DAYS("30d", 30L)
 }
 
 enum class WorkoutCategoryFilter(val label: String, val type: WorkoutType?) {
     ALL("Todos", null),
-    CROSSFIT("CrossFit / WOD", WorkoutType.CROSSFIT_WOD),
+    WALK("Caminatas", WorkoutType.WALK),
     STRENGTH("Fuerza", WorkoutType.STRENGTH),
     CARDIO("Cardio", WorkoutType.ENDURANCE_CARDIO),
-    WALK("Caminatas", WorkoutType.WALK)
+    CROSSFIT("Funcional", WorkoutType.CROSSFIT_WOD)
 }
 
 /**
- * Pantalla principal de la pestaña "Entrenamiento".
- * Integra el control de sesión en vivo (TRIMP, FC instantánea/máxima), métricas del periodo
- * y un historial paginado con filtros para evitar sobrecarga visual y lag en scroll.
+ * Pestaña "Actividad": 3 bloques limpios sin jerga de laboratorio ni alarmas fijas.
+ * 1. Hoy (pasos, distancia y 3 botones rápidos).
+ * 2. Esta semana / 30d (sesiones, tiempo total y equilibrio relativo).
+ * 3. Historial compacto de 2 líneas por sesión.
  */
 @Composable
 fun WorkoutScreen(
     workouts: List<WorkoutSessionEntity> = emptyList(),
     activeWorkout: ActiveWorkoutState = ActiveWorkoutState(),
+    todaySteps: Int = 0,
+    todayDistanceMeters: Int = 0,
     onStartWorkout: (WorkoutType, String) -> Unit = { _, _ -> },
     onFinishWorkout: (Int, String?) -> Unit = { _, _ -> },
     onCancelWorkout: () -> Unit = {},
@@ -109,10 +96,8 @@ fun WorkoutScreen(
 ) {
     var timeFilter by remember { mutableStateOf(WorkoutTimeFilter.LAST_7_DAYS) }
     var categoryFilter by remember { mutableStateOf(WorkoutCategoryFilter.ALL) }
-    var visibleLimit by remember { mutableIntStateOf(5) }
-    var showTrimpExplanation by remember { mutableStateOf(false) }
+    var visibleLimit by remember { mutableIntStateOf(6) }
     var showManualWorkoutDialog by remember { mutableStateOf(false) }
-    var horizontalFilterDrag by remember { mutableFloatStateOf(0f) }
 
     if (showManualWorkoutDialog && onAddManualWorkout != null) {
         ManualWorkoutDialog(
@@ -125,15 +110,10 @@ fun WorkoutScreen(
 
     val filteredWorkouts = remember(workouts, timeFilter, categoryFilter) {
         val now = Instant.now()
+        val cutoff = timeFilter.days?.let { now.minus(it, ChronoUnit.DAYS) }
         workouts.filter { session ->
-            val matchesTime = when (val days = timeFilter.days) {
-                null -> true
-                else -> session.startTime >= now.minus(days, ChronoUnit.DAYS)
-            }
-            val matchesCategory = when (val targetType = categoryFilter.type) {
-                null -> true
-                else -> session.type == targetType
-            }
+            val matchesTime = cutoff == null || session.startTime >= cutoff
+            val matchesCategory = categoryFilter.type == null || session.type == categoryFilter.type
             matchesTime && matchesCategory
         }
     }
@@ -142,15 +122,8 @@ fun WorkoutScreen(
         filteredWorkouts.take(visibleLimit)
     }
 
-    val periodTrimp = remember(filteredWorkouts) {
-        filteredWorkouts.sumOf { it.trimp ?: 0.0 }
-    }
-    val periodMinutes = remember(filteredWorkouts) {
-        filteredWorkouts.sumOf { it.durationMinutes }
-    }
-    val avgTrimp = remember(filteredWorkouts, periodTrimp) {
-        if (filteredWorkouts.isNotEmpty()) periodTrimp / filteredWorkouts.size else 0.0
-    }
+    val periodTrimp = remember(filteredWorkouts) { filteredWorkouts.sumOf { it.trimp ?: 0.0 } }
+    val periodMinutes = remember(filteredWorkouts) { filteredWorkouts.sumOf { it.durationMinutes }.roundToInt() }
 
     val relativeAssessment = remember(workouts, periodTrimp, timeFilter) {
         if (timeFilter == WorkoutTimeFilter.LAST_7_DAYS) {
@@ -176,12 +149,14 @@ fun WorkoutScreen(
         modifier = modifier
             .fillMaxSize()
             .background(WhoopColors.Background)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Card Hoy: Pasos + 3 acciones compactas (o sesión en vivo)
         item {
-            // Panel de Control / Grabador de Sesión Activa
-            ActiveWorkoutControlCard(
+            TodayActivityHeroCard(
+                todaySteps = todaySteps,
+                todayDistanceMeters = todayDistanceMeters,
                 activeWorkout = activeWorkout,
                 onStartWorkout = onStartWorkout,
                 onFinishWorkout = onFinishWorkout,
@@ -191,16 +166,11 @@ fun WorkoutScreen(
             )
         }
 
+        // 2. Card Resumen 7d / 30d
         item {
-            // Header: Carga de entrenamiento contextualizada con EasyUI Spotlight
-            EasySpotlightCard(
-                spotlightAccent = WhoopColors.Strain,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            CalmCard {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -209,331 +179,117 @@ fun WorkoutScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = timeFilter.cardTitle,
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                            text = if (timeFilter == WorkoutTimeFilter.LAST_7_DAYS) "Esta semana" else "Últimos 30 días",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = WhoopColors.OnSurfaceSecondary,
-                            modifier = Modifier.weight(1f, fill = false)
+                            color = WhoopColors.OnSurface
                         )
-
-                        if (relativeAssessment != null) {
-                            val (badgeColor, badgeBg) = when (relativeAssessment.status) {
-                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING -> Pair(WhoopColors.OnSurfaceSecondary, WhoopColors.SurfaceElevated)
-                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> Pair(WhoopColors.Strain, WhoopColors.Strain.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> Pair(WhoopColors.RecoveryHigh, WhoopColors.RecoveryHigh.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> Pair(WhoopColors.RecoveryMedium, WhoopColors.RecoveryMedium.copy(alpha = 0.15f))
-                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> Pair(WhoopColors.RecoveryLow, WhoopColors.RecoveryLow.copy(alpha = 0.15f))
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = badgeBg
-                            ) {
-                                Text(
-                                    text = relativeAssessment.status.title.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeColor,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        EasyNumberTicker(
-                            value = String.format(Locale.US, "%.0f", periodTrimp),
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                letterSpacing = (-1).sp
-                            ),
-                            color = WhoopColors.Strain
-                        )
-                        Column(modifier = Modifier.padding(bottom = 6.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "pts TRIMP",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = WhoopColors.OnSurface
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            WorkoutTimeFilter.entries.forEach { tf ->
+                                val selected = tf == timeFilter
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = WhoopColors.SurfaceElevated,
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp, minWidth = 48.dp)
-                                        .tactilePress(scaleDown = 0.92f)
-                                        .clickable { showTrimpExplanation = !showTrimpExplanation }
+                                    color = if (selected) WhoopColors.Strain.copy(alpha = 0.16f) else WhoopColors.SurfaceElevated,
+                                    modifier = Modifier.clickable { timeFilter = tf }
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = if (showTrimpExplanation) "Ocultar" else "¿Qué es?",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = WhoopColors.Strain,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = "Impulso Cardiovascular Banister",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.OnSurfaceTertiary
-                            )
-                        }
-                    }
-
-                    if (relativeAssessment != null) {
-                        Text(
-                            text = relativeAssessment.status.rationale,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WhoopColors.OnSurfaceSecondary
-                        )
-
-                        if (relativeAssessment.status != TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING) {
-                            val levelColor = when (relativeAssessment.status) {
-                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING -> WhoopColors.OnSurfaceSecondary
-                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> WhoopColors.Strain
-                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> WhoopColors.RecoveryHigh
-                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> WhoopColors.RecoveryMedium
-                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> WhoopColors.RecoveryLow
-                            }
-                            val chronic = relativeAssessment.chronicWeeklyAvg.coerceAtLeast(100.0)
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                WeeklyLoadSpectrumBar(
-                                    currentLoad = periodTrimp,
-                                    chronicWeeklyAvg = chronic,
-                                    accentColor = levelColor,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(20.dp)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("0", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
-                                    Text("${(chronic * 0.8).toInt()} (Suave)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.Strain)
-                                    Text("${(chronic * 1.3).toInt()} (Óptimo)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryHigh)
-                                    Text("${(chronic * 1.5).toInt()}+ (Pico)", style = MaterialTheme.typography.labelSmall, color = WhoopColors.RecoveryLow)
+                                    Text(
+                                        text = tf.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) WhoopColors.Strain else WhoopColors.OnSurfaceSecondary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
                                 }
                             }
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = showTrimpExplanation,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = WhoopColors.SurfaceElevated,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "¿CÓMO SE MIDE EL ESFUERZO TRIMP?",
-                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = WhoopColors.Strain
-                                )
-                                Text(
-                                    text = "El Impulso de Entrenamiento (TRIMP) mide el impacto fisiológico real en tu sistema cardiovascular multiplicando la duración por la intensidad del pulso cardíaco.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = WhoopColors.OnSurface
-                                )
-                                Text(
-                                    text = "• Pondera exponencialmente el tiempo en zonas anaeróbicas (Z4 y Z5). 1h de paseo suave suma ~35 pts, mientras que 1h de Crosstraining/WOD intenso suma ~130 pts.\n• Rango semanal óptimo: 150 a 450 pts para estimular adaptación y supercompensación sin sobreentrenar.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = WhoopColors.OnSurfaceSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    // Tira estadística rápida de 3 columnas
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(WhoopColors.Surface, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(
-                                text = "SESIONES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.OnSurfaceTertiary
-                            )
+                            Text("Sesiones", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
                             Text(
                                 text = "${filteredWorkouts.size}",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
                                 fontWeight = FontWeight.Bold,
                                 color = WhoopColors.OnSurface
                             )
                         }
-
-                        val hours = (periodMinutes / 60).toInt()
-                        val mins = (periodMinutes % 60).toInt()
-                        val timeStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-
                         Column {
+                            Text("Tiempo", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
                             Text(
-                                text = "TIEMPO TOTAL",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.OnSurfaceTertiary
-                            )
-                            Text(
-                                text = timeStr,
-                                style = MaterialTheme.typography.titleSmall,
+                                text = SleepDebtCalculator.formatDurationMinutes(periodMinutes),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
                                 fontWeight = FontWeight.Bold,
                                 color = WhoopColors.OnSurface
                             )
                         }
-
-                        Column {
-                            Text(
-                                text = "MEDIA / SESIÓN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.OnSurfaceTertiary
-                            )
-                            Text(
-                                text = "${avgTrimp.toInt()} pts",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = WhoopColors.Strain
-                            )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Equilibrio", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
+                            val (statusText, statusColor) = when (relativeAssessment?.status) {
+                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING, null -> "Calibrando" to WhoopColors.OnSurfaceSecondary
+                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> "Suave" to WhoopColors.Strain
+                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> "Óptimo" to WhoopColors.RecoveryHigh
+                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> "Alto" to WhoopColors.Warning
+                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> "Pico" to WhoopColors.Error
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = statusColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = statusColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Filtros de Periodo Temporal y Deporte
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Selector de Periodo Temporal con soporte de Gestos Swipe
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(timeFilter) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (horizontalFilterDrag < -40f) {
-                                        val next = (timeFilter.ordinal + 1).coerceAtMost(WorkoutTimeFilter.entries.size - 1)
-                                        timeFilter = WorkoutTimeFilter.entries[next]
-                                        visibleLimit = 5
-                                    } else if (horizontalFilterDrag > 40f) {
-                                        val prev = (timeFilter.ordinal - 1).coerceAtLeast(0)
-                                        timeFilter = WorkoutTimeFilter.entries[prev]
-                                        visibleLimit = 5
-                                    }
-                                    horizontalFilterDrag = 0f
-                                },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    horizontalFilterDrag += dragAmount
-                                }
-                            )
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WorkoutTimeFilter.entries.forEach { filter ->
-                        val selected = timeFilter == filter
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (selected) WhoopColors.Strain else WhoopColors.Surface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .tactilePress(scaleDown = 0.94f)
-                                .clickable {
-                                    timeFilter = filter
-                                    visibleLimit = 5
-                                }
-                        ) {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) WhoopColors.Background else WhoopColors.OnSurfaceSecondary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Selector de Categoría Deportiva (Scroll horizontal)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WorkoutCategoryFilter.entries.forEach { cat ->
-                        val selected = categoryFilter == cat
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) WhoopColors.SurfaceElevated else WhoopColors.Surface,
-                            border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, WhoopColors.Strain) else null,
-                            modifier = Modifier
-                                .tactilePress(scaleDown = 0.94f)
-                                .clickable {
-                                    categoryFilter = cat
-                                    visibleLimit = 5
-                                }
-                        ) {
-                            Text(
-                                text = cat.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) WhoopColors.Strain else WhoopColors.OnSurfaceSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
+        // 3. Filtros de categoría + sincronizar
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "HISTORIAL (${filteredWorkouts.size})",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
-                )
-                if (onSyncHealthConnect != null) {
-                    TextButton(
-                        onClick = onSyncHealthConnect,
-                        modifier = Modifier.tactilePress(scaleDown = 0.94f)
+                WorkoutCategoryFilter.entries.forEach { cat ->
+                    val selected = cat == categoryFilter
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) WhoopColors.Strain.copy(alpha = 0.16f) else WhoopColors.Surface,
+                        border = BorderStroke(1.dp, if (selected) WhoopColors.Strain else WhoopColors.Outline),
+                        modifier = Modifier.clickable {
+                            categoryFilter = cat
+                            visibleLimit = 6
+                        }
                     ) {
                         Text(
-                            text = "Sincronizar Zepp",
+                            text = cat.label,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WhoopColors.Strain
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) WhoopColors.Strain else WhoopColors.OnSurfaceSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                if (onSyncHealthConnect != null) {
+                    TextButton(onClick = onSyncHealthConnect) {
+                        Text(
+                            text = "Sincronizar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WhoopColors.RecoveryHigh
                         )
                     }
                 }
@@ -542,180 +298,138 @@ fun WorkoutScreen(
 
         if (filteredWorkouts.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = WhoopColors.Surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                CalmCard {
                     Text(
-                        text = "Sin entrenamientos en el periodo seleccionado",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Sin sesiones en este periodo",
+                        style = MaterialTheme.typography.bodySmall,
                         color = WhoopColors.OnSurfaceTertiary,
-                        modifier = Modifier.padding(24.dp)
+                        modifier = Modifier.padding(18.dp)
                     )
                 }
             }
         } else {
             items(visibleWorkouts, key = { it.id }) { session ->
-                WorkoutSessionCard(session = session)
+                CompactWorkoutRow(session = session)
             }
 
             if (filteredWorkouts.size > visibleWorkouts.size) {
                 item {
-                    val remaining = filteredWorkouts.size - visibleWorkouts.size
                     OutlinedButton(
                         onClick = { visibleLimit += 10 },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(scaleDown = 0.97f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = WhoopColors.Strain
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, WhoopColors.Strain.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, WhoopColors.Outline),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = "Mostrar más (+10) · Quedan $remaining",
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                }
-            } else if (visibleLimit > 5 && filteredWorkouts.size > 5) {
-                item {
-                    TextButton(
-                        onClick = { visibleLimit = 5 },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(scaleDown = 0.96f)
-                    ) {
-                        Text(
-                            text = "Mostrar menos (primeros 5)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
+                            text = "Ver más (${filteredWorkouts.size - visibleWorkouts.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WhoopColors.OnSurfaceSecondary
                         )
                     }
                 }
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(96.dp))
-        }
+        item { Spacer(modifier = Modifier.height(92.dp)) }
     }
 }
 
 @Composable
-fun ActiveWorkoutControlCard(
+private fun TodayActivityHeroCard(
+    todaySteps: Int,
+    todayDistanceMeters: Int,
     activeWorkout: ActiveWorkoutState,
     onStartWorkout: (WorkoutType, String) -> Unit,
     onFinishWorkout: (Int, String?) -> Unit,
     onCancelWorkout: () -> Unit,
-    onOpenGpsWalk: (() -> Unit)? = null,
-    onOpenManualWorkout: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onOpenGpsWalk: (() -> Unit)?,
+    onOpenManualWorkout: (() -> Unit)?
 ) {
+    val stepsFormatted = NumberFormat.getNumberInstance(Locale("es", "ES")).format(todaySteps)
+    val distKm = todayDistanceMeters / 1000.0
+    val progress = (todaySteps / 10_000f).coerceIn(0f, 1f)
+
     EasySpotlightCard(
         spotlightAccent = if (activeWorkout.isRecording) WhoopColors.HeartRate else WhoopColors.Strain,
-        modifier = modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!activeWorkout.isRecording) {
-                // Estado inactivo: Botones rápidos para lanzar WOD CrossFit o Endurance
-                Text(
-                    text = "NUEVA SESIÓN",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column {
+                        Text("Pasos hoy", style = MaterialTheme.typography.labelMedium, color = WhoopColors.OnSurfaceTertiary)
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stepsFormatted,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
+                                fontWeight = FontWeight.Bold,
+                                color = WhoopColors.Strain
+                            )
+                            Text(
+                                text = "/ 10.000",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = WhoopColors.OnSurfaceTertiary,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%.1f km", distKm),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                        color = WhoopColors.OnSurfaceSecondary
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = WhoopColors.Strain,
+                    trackColor = WhoopColors.StrainTrack
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { onStartWorkout(WorkoutType.ENDURANCE_CARDIO, "Actividad Cardio") },
-                        colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.Strain),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .tactilePress(scaleDown = 0.94f)
-                    ) {
-                        Text(
-                            text = "Actividad",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { onStartWorkout(WorkoutType.STRENGTH, "Fuerza / Movilidad") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .tactilePress(scaleDown = 0.94f)
-                    ) {
-                        Text(
-                            text = "Fuerza / Mov.",
-                            fontWeight = FontWeight.SemiBold,
-                            color = WhoopColors.OnSurface
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (onOpenGpsWalk != null) {
                         OutlinedButton(
                             onClick = onOpenGpsWalk,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = WhoopColors.SurfaceElevated,
-                                contentColor = WhoopColors.Strain
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .tactilePress(scaleDown = 0.94f)
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                         ) {
-                            Text(
-                                text = "GPS Exterior ↗",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Text("GPS", style = MaterialTheme.typography.labelMedium, color = WhoopColors.Strain)
                         }
                     }
-
+                    Button(
+                        onClick = { onStartWorkout(WorkoutType.ENDURANCE_CARDIO, "Actividad") },
+                        colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.Strain),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text("Iniciar", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
                     if (onOpenManualWorkout != null) {
                         OutlinedButton(
                             onClick = onOpenManualWorkout,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = WhoopColors.SurfaceElevated,
-                                contentColor = WhoopColors.OnSurface
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .tactilePress(scaleDown = 0.94f)
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                         ) {
-                            Text(
-                                text = "+ Manual RPE",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Text("+ Manual", style = MaterialTheme.typography.labelMedium, color = WhoopColors.OnSurface)
                         }
                     }
                 }
             } else {
-                // Estado en grabación activa
                 var elapsedSeconds by remember { mutableStateOf(0L) }
-
                 LaunchedEffect(activeWorkout.startTime) {
                     while (true) {
                         val start = activeWorkout.startTime ?: Instant.now()
@@ -723,10 +437,7 @@ fun ActiveWorkoutControlCard(
                         delay(1000)
                     }
                 }
-
-                val minutes = elapsedSeconds / 60
-                val seconds = elapsedSeconds % 60
-                val timeString = String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+                val timeString = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -734,18 +445,15 @@ fun ActiveWorkoutControlCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "EN VIVO · ${activeWorkout.name.uppercase()}",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                        text = "En curso · ${activeWorkout.name}",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = WhoopColors.RecoveryHigh
                     )
-
                     Text(
                         text = timeString,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        ),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Bold,
                         color = WhoopColors.OnSurface
                     )
                 }
@@ -754,80 +462,36 @@ fun ActiveWorkoutControlCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
-                        Text(
-                            text = "FC ACTUAL",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
-                        )
-                        Text(
-                            text = activeWorkout.currentHeartRate?.let { "$it ppm" } ?: "-- ppm",
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = WhoopColors.HeartRate
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = "FC MEDIA / MÁX",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
-                        )
-                        Text(
-                            text = "${activeWorkout.avgHeartRate ?: "--"} / ${activeWorkout.maxHeartRate ?: "--"}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.SemiBold,
-                            color = WhoopColors.OnSurfaceSecondary
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = "ESFUERZO EN VIVO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
-                        )
-                        Text(
-                            text = String.format(java.util.Locale.US, "%.1f", activeWorkout.estimatedTrimp),
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = WhoopColors.Strain
-                        )
-                    }
+                    Text(
+                        text = activeWorkout.currentHeartRate?.let { "$it lpm" } ?: "-- lpm",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = WhoopColors.HeartRate
+                    )
+                    Text(
+                        text = "Med ${activeWorkout.avgHeartRate ?: "--"} · Máx ${activeWorkout.maxHeartRate ?: "--"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WhoopColors.OnSurfaceSecondary
+                    )
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { onFinishWorkout(8, null) },
+                        onClick = { onFinishWorkout(6, null) },
                         colors = ButtonDefaults.buttonColors(containerColor = WhoopColors.RecoveryHigh),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .tactilePress(scaleDown = 0.94f)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = "Finalizar",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black
-                        )
+                        Text("Finalizar", fontWeight = FontWeight.Bold, color = Color.Black)
                     }
-
                     OutlinedButton(
                         onClick = onCancelWorkout,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .tactilePress(scaleDown = 0.94f)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = "Descartar",
-                            fontWeight = FontWeight.SemiBold,
-                            color = WhoopColors.RecoveryLow
-                        )
+                        Text("Descartar", color = WhoopColors.OnSurfaceSecondary)
                     }
                 }
             }
@@ -835,73 +499,27 @@ fun ActiveWorkoutControlCard(
     }
 }
 
-private fun formatSmartDate(instant: Instant?): String {
-    if (instant == null) return "--"
-    val zone = ZoneId.systemDefault()
-    val date = instant.atZone(zone).toLocalDate()
-    val today = LocalDate.now(zone)
-    val time = DateTimeFormatter.ofPattern("HH:mm", Locale("es", "ES")).withZone(zone).format(instant)
-    return when {
-        date == today -> "Hoy, $time"
-        date == today.minusDays(1) -> "Ayer, $time"
-        date.year == today.year -> DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale("es", "ES")).withZone(zone).format(instant)
-        else -> DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale("es", "ES")).withZone(zone).format(instant)
-    }
-}
-
 @Composable
-fun WorkoutSessionCard(
-    session: WorkoutSessionEntity,
-    modifier: Modifier = Modifier
-) {
-    val (badgeText, badgeColor) = when (session.type) {
-        WorkoutType.CROSSFIT_WOD -> Pair("WOD", WhoopColors.Strain)
-        WorkoutType.STRENGTH -> Pair("FUERZA", WhoopColors.RecoveryMedium)
-        WorkoutType.ENDURANCE_CARDIO -> Pair("CARDIO", WhoopColors.RecoveryLow)
-        WorkoutType.WALK -> Pair("PASEO", WhoopColors.OnSurfaceTertiary)
-        WorkoutType.RECOVERY -> Pair("RECUP.", WhoopColors.RecoveryHigh)
-    }
-
-    EasySpotlightCard(
-        spotlightAccent = badgeColor,
-        modifier = modifier.fillMaxWidth()
-    ) {
+private fun CompactWorkoutRow(session: WorkoutSessionEntity) {
+    CalmCard {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = badgeColor.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    Text(
-                        text = session.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = WhoopColors.OnSurface,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = session.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WhoopColors.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Text(
                     text = formatSmartDate(session.startTime),
                     style = MaterialTheme.typography.labelSmall,
@@ -909,133 +527,28 @@ fun WorkoutSessionCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${session.durationMinutes.toInt()} min · RPE ${session.rpe}/10",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = WhoopColors.OnSurfaceSecondary
-                )
-                if (session.trimp != null && session.trimp > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = WhoopColors.Strain.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = "${String.format(Locale.US, "%.0f", session.trimp)} pts",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = WhoopColors.Strain,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
+            val parts = mutableListOf("${session.durationMinutes.roundToInt()} min")
+            session.avgHeartRate?.let { parts.add("$it lpm") }
+            session.caloriesBurned?.takeIf { it > 0 }?.let { parts.add("$it kcal") }
 
-            if (session.avgHeartRate != null || (session.caloriesBurned != null && session.caloriesBurned > 0)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (session.avgHeartRate != null) {
-                        Text(
-                            text = "FC: ${session.avgHeartRate} ppm ${session.maxHeartRate?.let { "(máx $it)" } ?: ""}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.HeartRate
-                        )
-                    }
-                    if (session.caloriesBurned != null && session.caloriesBurned > 0) {
-                        Text(
-                            text = "· ${session.caloriesBurned} kcal",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceSecondary
-                        )
-                    }
-                }
-            }
-
-            if (!session.notes.isNullOrBlank()) {
-                Text(
-                    text = session.notes,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WhoopColors.OnSurfaceTertiary
-                )
-            }
+            Text(
+                text = parts.joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                color = WhoopColors.OnSurfaceSecondary
+            )
         }
     }
 }
 
-/**
- * Barra continua de espectro de carga con zonas fisiológicas y cursor indicador del atleta.
- */
-@Composable
-private fun WeeklyLoadSpectrumBar(
-    currentLoad: Double,
-    chronicWeeklyAvg: Double,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val animLoad by animateFloatAsState(
-        targetValue = currentLoad.toFloat(),
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "weeklyLoadSpectrumAnim"
-    )
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val barH = 8.dp.toPx()
-        val topY = (size.height - barH) / 2f
-        val maxScale = (chronicWeeklyAvg * 1.85).toFloat().coerceAtLeast(100f)
-
-        fun trimpToX(t: Float): Float {
-            return (t.coerceIn(0f, maxScale) / maxScale) * w
-        }
-
-        val xLow = trimpToX((chronicWeeklyAvg * 0.8).toFloat())
-        val xOpt = trimpToX((chronicWeeklyAvg * 1.3).toFloat())
-        val xHigh = trimpToX((chronicWeeklyAvg * 1.5).toFloat())
-
-        // < 0.8x Descarga / Suave
-        drawRoundRect(
-            color = WhoopColors.Strain.copy(alpha = 0.5f),
-            topLeft = Offset(0f, topY),
-            size = Size(xLow, barH),
-            cornerRadius = CornerRadius(barH / 2, barH / 2)
-        )
-        // 0.8x - 1.3x Equilibrio personal
-        drawRect(
-            color = WhoopColors.RecoveryHigh,
-            topLeft = Offset(xLow + 2f, topY),
-            size = Size((xOpt - xLow - 4f).coerceAtLeast(1f), barH)
-        )
-        // 1.3x - 1.5x Carga elevada
-        drawRect(
-            color = WhoopColors.RecoveryMedium,
-            topLeft = Offset(xOpt + 2f, topY),
-            size = Size((xHigh - xOpt - 4f).coerceAtLeast(1f), barH)
-        )
-        // > 1.5x Pico de carga
-        drawRoundRect(
-            color = WhoopColors.RecoveryLow.copy(alpha = 0.7f),
-            topLeft = Offset(xHigh + 2f, topY),
-            size = Size((w - xHigh - 2f).coerceAtLeast(1f), barH),
-            cornerRadius = CornerRadius(barH / 2, barH / 2)
-        )
-
-        val pointerX = trimpToX(animLoad).coerceIn(6.dp.toPx(), w - 6.dp.toPx())
-        drawCircle(
-            color = Color.White,
-            radius = 6.dp.toPx(),
-            center = Offset(pointerX, topY + barH / 2)
-        )
-        drawCircle(
-            color = accentColor,
-            radius = 4.dp.toPx(),
-            center = Offset(pointerX, topY + barH / 2)
-        )
+private fun formatSmartDate(instant: Instant): String {
+    val zone = ZoneId.systemDefault()
+    val date = instant.atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    val timeStr = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(zone).format(instant)
+    return when (date) {
+        today -> "Hoy $timeStr"
+        today.minusDays(1) -> "Ayer $timeStr"
+        else -> DateTimeFormatter.ofPattern("d MMM", Locale("es", "ES")).format(date)
     }
 }
 
@@ -1043,37 +556,6 @@ private fun WeeklyLoadSpectrumBar(
 @Composable
 private fun WorkoutScreenPreview() {
     SaludPersonalTheme {
-        val now = Instant.now()
-        val dummyList = listOf(
-            WorkoutSessionEntity(
-                id = 1L,
-                type = WorkoutType.CROSSFIT_WOD,
-                name = "Fran (21-15-9)",
-                startTime = now.minus(3, ChronoUnit.HOURS),
-                endTime = now.minus(3, ChronoUnit.HOURS).plus(6, ChronoUnit.MINUTES),
-                durationMinutes = 6.2,
-                avgHeartRate = 175,
-                maxHeartRate = 191,
-                trimp = 28.4,
-                caloriesBurned = 140,
-                rpe = 10,
-                notes = "Thrusters 43kg + Pull-ups unbroken"
-            ),
-            WorkoutSessionEntity(
-                id = 2L,
-                type = WorkoutType.ENDURANCE_CARDIO,
-                name = "5km Carrera continua",
-                startTime = now.minus(28, ChronoUnit.HOURS),
-                endTime = now.minus(28, ChronoUnit.HOURS).plus(26, ChronoUnit.MINUTES),
-                durationMinutes = 26.0,
-                avgHeartRate = 154,
-                maxHeartRate = 168,
-                trimp = 45.2,
-                caloriesBurned = 310,
-                rpe = 7,
-                notes = "Ritmo estable 5:12/km"
-            )
-        )
-        WorkoutScreen(workouts = dummyList)
+        WorkoutScreen(todaySteps = 6420, todayDistanceMeters = 4500)
     }
 }

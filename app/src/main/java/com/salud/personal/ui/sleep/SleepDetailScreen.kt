@@ -1,9 +1,7 @@
 package com.salud.personal.ui.sleep
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +41,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,14 +55,13 @@ import com.salud.personal.domain.sleep.CircadianRegularityResult
 import com.salud.personal.domain.sleep.RegularityTier
 import com.salud.personal.domain.sleep.SleepAnalysisCalculator
 import com.salud.personal.domain.sleep.SleepDebtCalculator
-import com.salud.personal.domain.sleep.SleepQualityTier
 import com.salud.personal.domain.sleep.SleepStage
 import com.salud.personal.domain.sleep.SleepStageSegment
 import com.salud.personal.domain.sleep.SleepStagesCodec
-import com.salud.personal.domain.sleep.StageBalance
 import com.salud.personal.domain.vitals.NocturnalHeartRateAnalysis
 import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import com.salud.personal.domain.vitals.NocturnalHrPattern
+import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.easyui.EasySpotlightCard
 import com.salud.personal.ui.easyui.tactilePress
 import com.salud.personal.ui.theme.SaludPersonalTheme
@@ -76,14 +72,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Hub de Descanso y Estudio de Sueño.
- * Presenta:
- * 1. Resumen nocturno, siestas separadas y vitales nocturnos (RHR, HRV, SpO2, Resp).
- * 2. Hipnograma cronológico real (o barra proporcional si faltan marcas horarias).
- * 3. Curva de FC nocturna y patrón de descenso (hammock vs pendiente tardía).
- * 4. Regularidad circadiana (7–14 noches).
- * 5. Deuda acumulada (formato Xh Ym) y planificador para esta noche.
- * 6. Desglose de fases, sueño restaurativo e historial de 7 noches.
+ * Pestaña "Descanso": 4 bloques visuales limpios sin texto médico ni ruido.
+ * 1. Anoche (duración, hipnograma, fases compactas y vitales nocturnos).
+ * 2. Pulso nocturno (curva + nadir + patrón).
+ * 3. Ritmo y esta noche (regularidad circadiana + horarios de esta noche).
+ * 4. Últimas 7 noches.
  */
 @Composable
 fun SleepDetailScreen(
@@ -97,7 +90,9 @@ fun SleepDetailScreen(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val targetSleep = todaySleep ?: recentSleep.firstOrNull { it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES } ?: recentSleep.firstOrNull()
+    val targetSleep = todaySleep
+        ?: recentSleep.firstOrNull { it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES }
+        ?: recentSleep.firstOrNull()
 
     if (targetSleep == null) {
         Column(
@@ -106,57 +101,43 @@ fun SleepDetailScreen(
                 .background(WhoopColors.Background)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (onBack != null) {
                 OutlinedButton(
                     onClick = onBack,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.OnSurface),
-                    modifier = Modifier.tactilePress(scaleDown = 0.94f)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.OnSurface)
                 ) {
-                    Text("← Volver a Hoy", color = WhoopColors.OnSurface)
+                    Text("← Volver", color = WhoopColors.OnSurface)
                 }
             }
-            EasySpotlightCard(
-                spotlightAccent = WhoopColors.Sleep,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            EasySpotlightCard(spotlightAccent = WhoopColors.Sleep, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "SIN REGISTROS DE SUEÑO",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                        text = "Sin noches registradas",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = WhoopColors.OnSurfaceSecondary
+                        color = WhoopColors.OnSurface
                     )
                     Text(
-                        text = "Sincroniza tu reloj Amazfit o Health Connect para analizar ciclos de sueño, FC nocturna y regularidad circadiana.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = WhoopColors.OnSurfaceTertiary,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        text = "Sincroniza tu reloj o Health Connect",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WhoopColors.OnSurfaceTertiary
                     )
                 }
             }
-            if (onOpenCoach != null) {
-                CoachSleepRedirectCard(onClick = onOpenCoach)
-            }
-            if (onBack == null) {
-                Spacer(modifier = Modifier.height(96.dp))
-            }
+            if (onBack == null) Spacer(modifier = Modifier.height(92.dp))
         }
         return
     }
 
     val sleep = targetSleep
     val totalMin = sleep.totalSleepMinutes
-    val totalHours = totalMin / 60
-    val totalRemainingMin = totalMin % 60
     val efficiency = sleep.sleepEfficiencyScore ?: 85
     val totalInBed = (totalMin + sleep.awakeMinutes).coerceAtLeast(1)
 
@@ -174,9 +155,7 @@ fun SleepDetailScreen(
             recentTrimp = recentTrimp / 7.0
         )
     }
-    val stageSegments = remember(sleep.stagesJson) {
-        SleepStagesCodec.decode(sleep.stagesJson)
-    }
+    val stageSegments = remember(sleep.stagesJson) { SleepStagesCodec.decode(sleep.stagesJson) }
     val nocturnalHr = remember(sleep.startTime, sleep.endTime, hrSamples) {
         NocturnalHeartRateAnalyzer.analyze(sleep.startTime, sleep.endTime, hrSamples)
     }
@@ -199,143 +178,26 @@ fun SleepDetailScreen(
             .background(WhoopColors.Background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (onBack != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start
+            OutlinedButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.OnSurface),
+                modifier = Modifier.tactilePress(scaleDown = 0.94f)
             ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.OnSurface),
-                    modifier = Modifier.tactilePress(scaleDown = 0.94f)
-                ) {
-                    Text("← Volver a Hoy", color = WhoopColors.OnSurface)
-                }
+                Text("← Volver", color = WhoopColors.OnSurface)
             }
         }
 
-        // 1. Resumen Principal de Sueño y Vitales Nocturnos
+        // 1. Hero: Anoche + Hipnograma + 4 fases compactas + vitales reales
         EasySpotlightCard(
             spotlightAccent = WhoopColors.Sleep,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "ESTUDIO DE SUEÑO",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = WhoopColors.OnSurfaceSecondary
-                    )
-                    Text(
-                        text = sleep.sourceDevice,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WhoopColors.OnSurfaceTertiary
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "${totalHours}h ${totalRemainingMin}m",
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = (-1).sp
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = WhoopColors.Sleep
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = when {
-                            efficiency >= 85 -> WhoopColors.RecoveryHigh.copy(alpha = 0.15f)
-                            efficiency >= 75 -> WhoopColors.Warning.copy(alpha = 0.15f)
-                            else -> WhoopColors.Error.copy(alpha = 0.15f)
-                        },
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    ) {
-                        Text(
-                            text = "$efficiency% eficiencia",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = when {
-                                efficiency >= 85 -> WhoopColors.RecoveryHigh
-                                efficiency >= 75 -> WhoopColors.Warning
-                                else -> WhoopColors.Error
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    if (sleep.napMinutes > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = WhoopColors.SleepRem.copy(alpha = 0.16f),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.sleep_nap_badge, sleep.napMinutes),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = WhoopColors.SleepRem,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = "$startFormatted → $endFormatted · ${totalInBed / 60}h ${totalInBed % 60}m en cama",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WhoopColors.OnSurfaceSecondary
-                )
-
-                val displayRhr = todayNightlyVitals?.restingHeartRateBpm ?: nocturnalHr?.nocturnalRhrBpm
-                if (displayRhr != null || todayNightlyVitals?.hrvRmssdMs != null || todayNightlyVitals?.spo2AvgPct != null || todayNightlyVitals?.respiratoryRateRpm != null) {
-                    HorizontalDivider(color = WhoopColors.Outline)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        displayRhr?.let {
-                            NightlyVitalPill(label = "FC Reposo", value = "$it lpm", accent = WhoopColors.RecoveryHigh)
-                        }
-                        todayNightlyVitals?.hrvRmssdMs?.let {
-                            NightlyVitalPill(label = "VFC (HRV)", value = "${it.toInt()} ms", accent = WhoopColors.Sleep)
-                        }
-                        todayNightlyVitals?.spo2AvgPct?.let {
-                            NightlyVitalPill(label = "SpO₂", value = "${String.format(Locale.US, "%.1f", it)}%", accent = WhoopColors.Strain)
-                        }
-                        todayNightlyVitals?.respiratoryRateRpm?.let {
-                            NightlyVitalPill(label = "Resp.", value = "${String.format(Locale.US, "%.1f", it)} rpm", accent = WhoopColors.OnSurface)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Hipnograma Cronológico Real y Desglose de Fases
-        EasySpotlightCard(
-            spotlightAccent = WhoopColors.SleepRem,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
@@ -344,17 +206,53 @@ fun SleepDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(R.string.sleep_hypnogram_title),
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-                        fontWeight = FontWeight.SemiBold,
+                        text = "Anoche · $startFormatted → $endFormatted",
+                        style = MaterialTheme.typography.labelMedium,
                         color = WhoopColors.OnSurfaceSecondary
                     )
-                    if (stageSegments.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = WhoopColors.RecoveryHigh.copy(alpha = 0.14f)
+                    ) {
                         Text(
-                            text = stringResource(R.string.sleep_hypnogram_fallback),
+                            text = "$efficiency% efic.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
+                            fontWeight = FontWeight.SemiBold,
+                            color = WhoopColors.RecoveryHigh,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = SleepDebtCalculator.formatDurationMinutes(totalMin),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Bold,
+                        color = WhoopColors.Sleep
+                    )
+                    Text(
+                        text = "${restorative.percentage}% restaurativo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WhoopColors.RecoveryHigh,
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                    if (sleep.napMinutes > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = WhoopColors.SleepRem.copy(alpha = 0.16f),
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sleep_nap_badge, sleep.napMinutes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WhoopColors.SleepRem,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 
@@ -371,264 +269,110 @@ fun SleepDetailScreen(
                     val remRatio = sleep.remSleepMinutes.toFloat() / totalInBed
                     val lightRatio = sleep.lightSleepMinutes.toFloat() / totalInBed
                     val awakeRatio = sleep.awakeMinutes.toFloat() / totalInBed
-
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(WhoopColors.SurfaceElevated)
                     ) {
-                        if (deepRatio > 0f) Box(modifier = Modifier.weight(deepRatio).fillMaxHeight().background(WhoopColors.SleepDeep))
-                        if (remRatio > 0f) Box(modifier = Modifier.weight(remRatio).fillMaxHeight().background(WhoopColors.SleepRem))
-                        if (lightRatio > 0f) Box(modifier = Modifier.weight(lightRatio).fillMaxHeight().background(WhoopColors.SleepLight))
-                        if (awakeRatio > 0f) Box(modifier = Modifier.weight(awakeRatio).fillMaxHeight().background(WhoopColors.SleepAwake))
+                        if (deepRatio > 0f) Box(Modifier.weight(deepRatio).fillMaxHeight().background(WhoopColors.SleepDeep))
+                        if (remRatio > 0f) Box(Modifier.weight(remRatio).fillMaxHeight().background(WhoopColors.SleepRem))
+                        if (lightRatio > 0f) Box(Modifier.weight(lightRatio).fillMaxHeight().background(WhoopColors.SleepLight))
+                        if (awakeRatio > 0f) Box(Modifier.weight(awakeRatio).fillMaxHeight().background(WhoopColors.SleepAwake))
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StageDetailRow(
-                        name = "Sueño Profundo",
-                        minutes = sleep.deepSleepMinutes,
-                        totalMinutes = totalMin,
-                        color = WhoopColors.SleepDeep,
-                        balance = SleepAnalysisCalculator.assessStage(SleepStage.DEEP, sleep.deepSleepMinutes, totalMin),
-                        targetRange = "15 - 25%",
-                        benefit = "Reparación muscular, hormona de crecimiento e inmunidad"
-                    )
-                    HorizontalDivider(color = WhoopColors.Outline)
-                    StageDetailRow(
-                        name = "Sueño REM",
-                        minutes = sleep.remSleepMinutes,
-                        totalMinutes = totalMin,
-                        color = WhoopColors.SleepRem,
-                        balance = SleepAnalysisCalculator.assessStage(SleepStage.REM, sleep.remSleepMinutes, totalMin),
-                        targetRange = "20 - 25%",
-                        benefit = "Consolidación de memoria, aprendizaje y equilibrio neural"
-                    )
-                    HorizontalDivider(color = WhoopColors.Outline)
-                    StageDetailRow(
-                        name = "Sueño Ligero",
-                        minutes = sleep.lightSleepMinutes,
-                        totalMinutes = totalMin,
-                        color = WhoopColors.SleepLight,
-                        balance = SleepAnalysisCalculator.assessStage(SleepStage.LIGHT, sleep.lightSleepMinutes, totalMin),
-                        targetRange = "45 - 55%",
-                        benefit = "Descanso cardiovascular y transición entre ciclos"
-                    )
-                    HorizontalDivider(color = WhoopColors.Outline)
-                    StageDetailRow(
-                        name = "Despierto",
-                        minutes = sleep.awakeMinutes,
-                        totalMinutes = totalInBed,
-                        color = WhoopColors.SleepAwake,
-                        balance = SleepAnalysisCalculator.assessStage(SleepStage.AWAKE, sleep.awakeMinutes, totalInBed),
-                        targetRange = "< 10%",
-                        benefit = "Micro-despertares entre ciclos circadianos"
-                    )
-                }
-            }
-        }
-
-        // 3. Curva de FC Nocturna y Heart Rate Dipping
-        NocturnalHrCurveCard(
-            analysis = nocturnalHr,
-            timeFormatter = timeFormatter
-        )
-
-        // 4. Regularidad Circadiana (7-14 noches)
-        CircadianRegularityCard(result = regularity)
-
-        // 5. Sueño Restaurativo
-        EasySpotlightCard(
-            spotlightAccent = WhoopColors.RecoveryHigh,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SUEÑO RESTAURATIVO",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = WhoopColors.OnSurfaceSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = when (restorative.tier) {
-                            SleepQualityTier.EXCELLENT -> WhoopColors.RecoveryHigh.copy(alpha = 0.15f)
-                            SleepQualityTier.GOOD -> WhoopColors.Warning.copy(alpha = 0.15f)
-                            SleepQualityTier.INSUFFICIENT -> WhoopColors.Error.copy(alpha = 0.15f)
-                        }
-                    ) {
-                        Text(
-                            text = when (restorative.tier) {
-                                SleepQualityTier.EXCELLENT -> "Excelente"
-                                SleepQualityTier.GOOD -> "Aceptable"
-                                SleepQualityTier.INSUFFICIENT -> "Bajo"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = when (restorative.tier) {
-                                SleepQualityTier.EXCELLENT -> WhoopColors.RecoveryHigh
-                                SleepQualityTier.GOOD -> WhoopColors.Warning
-                                SleepQualityTier.INSUFFICIENT -> WhoopColors.Error
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = SleepDebtCalculator.formatDurationMinutes(restorative.restorativeMinutes),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-                        fontWeight = FontWeight.Bold,
-                        color = WhoopColors.RecoveryHigh
-                    )
-                    Text(
-                        text = "(${restorative.percentage}% del total)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = WhoopColors.OnSurfaceSecondary,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                }
-            }
-        }
-
-        // 6. Deuda de Sueño (7 días) y Planificador Nocturno
-        val debtFormatted = SleepDebtCalculator.formatDurationMinutes(debt7d.totalDebtMinutes)
-        val needFormatted = SleepDebtCalculator.formatDurationMinutes((debt7d.adjustedBedtimeNeedHours * 60).toInt())
-        EasySpotlightCard(
-            spotlightAccent = if (debt7d.totalDebtMinutes <= 30) WhoopColors.RecoveryHigh else WhoopColors.Warning,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "BALANCE, DEUDA Y PLAN DE ESTA NOCHE",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
-                )
-
+                // 4 fases en una fila compacta
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
-                        Text(
-                            text = "Objetivo esta noche",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
-                        )
-                        Text(
-                            text = needFormatted,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = WhoopColors.OnSurface
-                        )
-                        if (debt7d.dailyCompensationMinutes > 0) {
-                            Text(
-                                text = "+${debt7d.dailyCompensationMinutes}m compensación",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WhoopColors.Sleep
-                            )
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Deuda acumulada (7d)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceTertiary
-                        )
-                        Text(
-                            text = if (debt7d.totalDebtMinutes > 0) debtFormatted else "0m (Equilibrado)",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = if (debt7d.totalDebtMinutes > 45) WhoopColors.Warning else WhoopColors.RecoveryHigh
-                        )
-                    }
+                    CompactStagePill("Prof.", sleep.deepSleepMinutes, WhoopColors.SleepDeep)
+                    CompactStagePill("REM", sleep.remSleepMinutes, WhoopColors.SleepRem)
+                    CompactStagePill("Ligero", sleep.lightSleepMinutes, WhoopColors.SleepLight)
+                    CompactStagePill("Desp.", sleep.awakeMinutes, WhoopColors.SleepAwake)
                 }
 
-                if (coachSnapshot != null) {
+                val displayRhr = todayNightlyVitals?.restingHeartRateBpm ?: nocturnalHr?.nocturnalRhrBpm
+                if (displayRhr != null || todayNightlyVitals?.hrvRmssdMs != null || todayNightlyVitals?.spo2AvgPct != null || todayNightlyVitals?.respiratoryRateRpm != null) {
                     HorizontalDivider(color = WhoopColors.Outline)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        NightlyVitalPill("Fin cafeína", coachSnapshot.caffeineCutoffTime, WhoopColors.Sleep)
-                        NightlyVitalPill("Cena ligera", coachSnapshot.dinnerCutoffTime, WhoopColors.Strain)
-                        NightlyVitalPill("A la cama", coachSnapshot.targetBedtime, WhoopColors.RecoveryHigh)
-                    }
-                }
-
-                if (onOpenCoach != null) {
-                    OutlinedButton(
-                        onClick = onOpenCoach,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = WhoopColors.Sleep),
-                        border = BorderStroke(1.dp, WhoopColors.Sleep.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(scaleDown = 0.96f)
-                    ) {
-                        Text("Abrir Coach de Descanso completo →", fontWeight = FontWeight.SemiBold)
+                        displayRhr?.let { NightlyVitalPill("FC reposo", "$it lpm", WhoopColors.RecoveryHigh) }
+                        todayNightlyVitals?.hrvRmssdMs?.let { NightlyVitalPill("HRV", "${it.toInt()} ms", WhoopColors.Sleep) }
+                        todayNightlyVitals?.spo2AvgPct?.let { NightlyVitalPill("SpO₂", "${String.format(Locale.US, "%.1f", it)}%", WhoopColors.Strain) }
+                        todayNightlyVitals?.respiratoryRateRpm?.let { NightlyVitalPill("Resp.", "${String.format(Locale.US, "%.1f", it)} rpm", WhoopColors.OnSurface) }
                     }
                 }
             }
         }
 
-        // 7. Historial de 7 Noches
+        // 2. Pulso nocturno (limpio y sin párrafos)
+        NocturnalHrCurveCard(analysis = nocturnalHr, timeFormatter = timeFormatter)
+
+        // 3. Ritmo circadiano y Plan de esta noche unificados
+        CircadianAndTonightCard(
+            regularity = regularity,
+            debtMinutes = debt7d.totalDebtMinutes,
+            coachSnapshot = coachSnapshot,
+            onOpenCoach = onOpenCoach
+        )
+
+        // 4. Últimas 7 noches
         val mainNights = recentSleep.filter { it.totalSleepMinutes >= SleepDebtCalculator.MIN_MAIN_SLEEP_MINUTES }.take(7)
         if (mainNights.isNotEmpty()) {
-            EasySpotlightCard(
-                spotlightAccent = WhoopColors.Sleep,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            CalmCard {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "HISTORIAL DE DESCANSO (7 NOCHES)",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.5.sp),
+                        text = "Últimas 7 noches",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = WhoopColors.OnSurfaceSecondary
+                        color = WhoopColors.OnSurface
                     )
-
                     Sleep7DaysChart(
                         sessions = mainNights.reversed(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp)
+                        modifier = Modifier.fillMaxWidth().height(115.dp)
                     )
                 }
             }
         }
 
         if (onBack == null) {
-            Spacer(modifier = Modifier.height(96.dp))
+            Spacer(modifier = Modifier.height(92.dp))
         }
+    }
+}
+
+@Composable
+private fun CompactStagePill(
+    label: String,
+    minutes: Int,
+    color: Color
+) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(color))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = WhoopColors.OnSurfaceTertiary
+            )
+        }
+        Text(
+            text = SleepDebtCalculator.formatDurationMinutes(minutes),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            fontWeight = FontWeight.Bold,
+            color = WhoopColors.OnSurface
+        )
     }
 }
 
@@ -665,34 +409,30 @@ private fun RealHypnogramChart(
     val maxEnd = segments.maxOf { it.endEpochSec }
     val span = (maxEnd - minStart).coerceAtLeast(1L).toFloat()
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
-                modifier = Modifier.width(58.dp).height(96.dp),
+                modifier = Modifier.width(44.dp).height(84.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Desp.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = WhoopColors.SleepAwake)
-                Text("REM", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = WhoopColors.SleepRem)
-                Text("Ligero", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = WhoopColors.SleepLight)
-                Text("Prof.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = WhoopColors.SleepDeep)
+                Text("Desp.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = WhoopColors.SleepAwake)
+                Text("REM", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = WhoopColors.SleepRem)
+                Text("Lig.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = WhoopColors.SleepLight)
+                Text("Prof.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = WhoopColors.SleepDeep)
             }
 
             Canvas(
                 modifier = Modifier
                     .weight(1f)
-                    .height(96.dp)
+                    .height(84.dp)
                     .background(WhoopColors.SurfaceElevated, RoundedCornerShape(10.dp))
                     .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
                 val laneH = size.height / 4f
-                // Subtle horizontal lane dividers
                 for (lane in 1..3) {
                     val y = lane * laneH
                     drawLine(
-                        color = Color.White.copy(alpha = 0.06f),
+                        color = Color.White.copy(alpha = 0.05f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.dp.toPx()
@@ -722,9 +462,7 @@ private fun RealHypnogramChart(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 58.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 44.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(startLabel, style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
@@ -739,61 +477,30 @@ private fun NocturnalHrCurveCard(
     analysis: NocturnalHeartRateAnalysis?,
     timeFormatter: DateTimeFormatter
 ) {
-    EasySpotlightCard(
-        spotlightAccent = WhoopColors.HeartRate,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    CalmCard {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = stringResource(R.string.sleep_nocturnal_hr_title),
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = WhoopColors.OnSurfaceSecondary
-            )
-
-            if (analysis == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "Se necesitan al menos 5 muestras de pulso durante tu ventana de sueño para trazar la curva nocturna y calcular tu FC reposo real.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WhoopColors.OnSurfaceTertiary
+                    text = "Pulso nocturno",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WhoopColors.OnSurface
                 )
-            } else {
-                val patternLabel = when (analysis.pattern) {
-                    NocturnalHrPattern.HAMMOCK_EARLY -> "Descenso temprano · buena recuperación"
-                    NocturnalHrPattern.STEADY -> "Descenso estable"
-                    NocturnalHrPattern.SLOPE_LATE -> "Descenso tardío (posible cena tardía/estrés)"
-                }
-                val patternColor = when (analysis.pattern) {
-                    NocturnalHrPattern.HAMMOCK_EARLY -> WhoopColors.RecoveryHigh
-                    NocturnalHrPattern.STEADY -> WhoopColors.Strain
-                    NocturnalHrPattern.SLOPE_LATE -> WhoopColors.Warning
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "${analysis.nocturnalRhrBpm} lpm",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.Bold,
-                            color = WhoopColors.OnSurface
-                        )
-                        Text(
-                            text = "Nadir: ${analysis.lowestBpm} lpm a las ${timeFormatter.format(analysis.lowestTimestamp)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.OnSurfaceSecondary
-                        )
+                if (analysis != null) {
+                    val (patternLabel, patternColor) = when (analysis.pattern) {
+                        NocturnalHrPattern.HAMMOCK_EARLY -> "Descenso temprano" to WhoopColors.RecoveryHigh
+                        NocturnalHrPattern.STEADY -> "Estable" to WhoopColors.Strain
+                        NocturnalHrPattern.SLOPE_LATE -> "Descenso tardío" to WhoopColors.Warning
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = patternColor.copy(alpha = 0.14f)
                     ) {
                         Text(
@@ -801,9 +508,35 @@ private fun NocturnalHrCurveCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = patternColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
+                }
+            }
+
+            if (analysis == null) {
+                Text(
+                    text = "Sin suficientes lecturas de pulso nocturno",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WhoopColors.OnSurfaceTertiary
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = "${analysis.nocturnalRhrBpm} lpm",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Bold,
+                        color = WhoopColors.OnSurface
+                    )
+                    Text(
+                        text = "Mín ${analysis.lowestBpm} (${timeFormatter.format(analysis.lowestTimestamp)})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WhoopColors.OnSurfaceSecondary
+                    )
                 }
 
                 val pts = analysis.curvePoints
@@ -811,7 +544,7 @@ private fun NocturnalHrCurveCard(
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(92.dp)
+                            .height(78.dp)
                             .background(WhoopColors.SurfaceElevated, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 10.dp)
                     ) {
@@ -835,35 +568,10 @@ private fun NocturnalHrCurveCard(
 
                         drawPath(
                             path = linePath,
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(WhoopColors.Sleep, WhoopColors.RecoveryHigh)
-                            ),
+                            brush = Brush.horizontalGradient(colors = listOf(WhoopColors.Sleep, WhoopColors.RecoveryHigh)),
                             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
-
-                        drawCircle(
-                            color = WhoopColors.RecoveryHigh,
-                            radius = 5.dp.toPx(),
-                            center = lowestOffset
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Media nocturna: ${analysis.avgSleepingBpm} lpm (${analysis.sampleCount} lecturas)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WhoopColors.OnSurfaceTertiary
-                    )
-                    analysis.dippingPct?.let { dip ->
-                        Text(
-                            text = "Descenso: ${String.format(Locale.US, "%.1f", dip)}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WhoopColors.RecoveryHigh
-                        )
+                        drawCircle(color = WhoopColors.RecoveryHigh, radius = 4.5.dp.toPx(), center = lowestOffset)
                     }
                 }
             }
@@ -872,17 +580,15 @@ private fun NocturnalHrCurveCard(
 }
 
 @Composable
-private fun CircadianRegularityCard(
-    result: CircadianRegularityResult
+private fun CircadianAndTonightCard(
+    regularity: CircadianRegularityResult,
+    debtMinutes: Int,
+    coachSnapshot: UserHealthSnapshot?,
+    onOpenCoach: (() -> Unit)?
 ) {
-    EasySpotlightCard(
-        spotlightAccent = WhoopColors.Sleep,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    CalmCard(onClick = onOpenCoach) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -891,233 +597,88 @@ private fun CircadianRegularityCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.sleep_circadian_title),
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+                    text = "Ritmo y esta noche",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurfaceSecondary
+                    color = WhoopColors.OnSurface
                 )
-                if (result.tier != RegularityTier.INSUFFICIENT_DATA) {
-                    val (tierLabel, tierColor) = when (result.tier) {
-                        RegularityTier.VERY_REGULAR -> "Muy regular" to WhoopColors.RecoveryHigh
-                        RegularityTier.MODERATE -> "Moderada" to WhoopColors.Warning
-                        RegularityTier.IRREGULAR -> "Irregular" to WhoopColors.Error
-                        RegularityTier.INSUFFICIENT_DATA -> "" to WhoopColors.OnSurfaceTertiary
-                    }
+                if (debtMinutes > 15) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = tierColor.copy(alpha = 0.15f)
+                        color = WhoopColors.Warning.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = "$tierLabel · ±${result.combinedDriftMin}m",
+                            text = "Deuda ${SleepDebtCalculator.formatDurationMinutes(debtMinutes)}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = tierColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            color = WhoopColors.Warning,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
 
-            if (result.tier == RegularityTier.INSUFFICIENT_DATA) {
-                Text(
-                    text = "Necesitas al menos 3 noches principales registradas para evaluar tu regularidad horaria.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WhoopColors.OnSurfaceTertiary
-                )
-            } else {
+            if (regularity.tier != RegularityTier.INSUFFICIENT_DATA) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${result.regularityScore}%",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-                        fontWeight = FontWeight.Bold,
+                        text = "Regularidad ${regularity.regularityScore}% · ±${regularity.combinedDriftMin}m",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
                         color = WhoopColors.Sleep
                     )
                     Text(
-                        text = "Media: ${result.avgBedtimeFormatted} → ${result.avgWakeTimeFormatted} (${result.nightsAnalyzed} noches)",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${regularity.avgBedtimeFormatted} → ${regularity.avgWakeTimeFormatted}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = WhoopColors.OnSurfaceSecondary
                     )
                 }
 
-                // Barras de horario nocturno por cada noche analizada
-                val recentSamples = result.nightSamples.takeLast(7)
+                val recentSamples = regularity.nightSamples.takeLast(7)
                 if (recentSamples.isNotEmpty()) {
                     val minAnchor = (recentSamples.minOf { it.bedtimeMinutesFromNoon } - 30).coerceAtLeast(0)
                     val maxAnchor = (recentSamples.maxOf { it.wakeMinutesFromNoon } + 30).coerceAtMost(1440)
                     val totalWindow = (maxAnchor - minAnchor).coerceAtLeast(180).toFloat()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         recentSamples.forEach { sample ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .background(WhoopColors.SurfaceElevated, RoundedCornerShape(3.dp))
                             ) {
-                                Text(
-                                    text = sample.bedtimeFormatted,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                                    color = WhoopColors.OnSurfaceTertiary,
-                                    modifier = Modifier.width(36.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(8.dp)
-                                        .background(WhoopColors.SurfaceElevated, RoundedCornerShape(4.dp))
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val startFrac = ((sample.bedtimeMinutesFromNoon - minAnchor) / totalWindow).coerceIn(0f, 1f)
-                                        val endFrac = ((sample.wakeMinutesFromNoon - minAnchor) / totalWindow).coerceIn(0f, 1f)
-                                        val barLeft = startFrac * size.width
-                                        val barW = ((endFrac - startFrac) * size.width).coerceAtLeast(6.dp.toPx())
-                                        drawRoundRect(
-                                            color = WhoopColors.Sleep,
-                                            topLeft = Offset(barLeft, 0f),
-                                            size = Size(barW, size.height),
-                                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                                        )
-                                    }
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val startFrac = ((sample.bedtimeMinutesFromNoon - minAnchor) / totalWindow).coerceIn(0f, 1f)
+                                    val endFrac = ((sample.wakeMinutesFromNoon - minAnchor) / totalWindow).coerceIn(0f, 1f)
+                                    val barLeft = startFrac * size.width
+                                    val barW = ((endFrac - startFrac) * size.width).coerceAtLeast(6.dp.toPx())
+                                    drawRoundRect(
+                                        color = WhoopColors.Sleep.copy(alpha = 0.85f),
+                                        topLeft = Offset(barLeft, 0f),
+                                        size = Size(barW, size.height),
+                                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                                    )
                                 }
-                                Text(
-                                    text = sample.wakeFormatted,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                                    color = WhoopColors.OnSurfaceTertiary,
-                                    modifier = Modifier.width(36.dp)
-                                )
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun CoachSleepRedirectCard(onClick: () -> Unit) {
-    EasySpotlightCard(
-        spotlightAccent = WhoopColors.Sleep,
-        modifier = Modifier
-            .fillMaxWidth()
-            .tactilePress(scaleDown = 0.97f)
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Abrir Coach de Descanso y Hábitos",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = WhoopColors.Sleep
-            )
-            Text("→", style = MaterialTheme.typography.titleMedium, color = WhoopColors.Sleep)
-        }
-    }
-}
-
-@Composable
-private fun StageDetailRow(
-    name: String,
-    minutes: Int,
-    totalMinutes: Int,
-    color: Color,
-    balance: StageBalance,
-    targetRange: String,
-    benefit: String
-) {
-    val pct = if (totalMinutes > 0) ((minutes.toDouble() / totalMinutes) * 100).toInt() else 0
-    val durationText = SleepDebtCalculator.formatDurationMinutes(minutes)
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(color, RoundedCornerShape(2.dp))
-                )
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = WhoopColors.OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "$durationText ($pct%)",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    fontWeight = FontWeight.Bold,
-                    color = WhoopColors.OnSurface,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = when (balance) {
-                        StageBalance.OPTIMAL -> WhoopColors.RecoveryHigh.copy(alpha = 0.15f)
-                        StageBalance.LOW -> WhoopColors.Warning.copy(alpha = 0.15f)
-                        StageBalance.HIGH -> WhoopColors.OnSurfaceTertiary.copy(alpha = 0.15f)
-                    }
+            if (coachSnapshot != null) {
+                HorizontalDivider(color = WhoopColors.Outline)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = when (balance) {
-                            StageBalance.OPTIMAL -> "Óptimo"
-                            StageBalance.LOW -> "Bajo"
-                            StageBalance.HIGH -> "Elevado"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = when (balance) {
-                            StageBalance.OPTIMAL -> WhoopColors.RecoveryHigh
-                            StageBalance.LOW -> WhoopColors.Warning
-                            StageBalance.HIGH -> WhoopColors.OnSurfaceSecondary
-                        },
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    NightlyVitalPill("Cafeína", coachSnapshot.caffeineCutoffTime, WhoopColors.OnSurfaceSecondary)
+                    NightlyVitalPill("Cena", coachSnapshot.dinnerCutoffTime, WhoopColors.OnSurfaceSecondary)
+                    NightlyVitalPill("Dormir", coachSnapshot.targetBedtime, WhoopColors.Sleep)
                 }
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = benefit,
-                style = MaterialTheme.typography.labelSmall,
-                color = WhoopColors.OnSurfaceTertiary,
-                modifier = Modifier.weight(1f).padding(end = 8.dp)
-            )
-            Text(
-                text = "Rango: $targetRange",
-                style = MaterialTheme.typography.labelSmall,
-                color = WhoopColors.OnSurfaceTertiary
-            )
         }
     }
 }
@@ -1131,22 +692,22 @@ private fun Sleep7DaysChart(
 
     val maxHours = 10f
     val targetHours = 8.0f
-    val dayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+    val dayFormatter = DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault())
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val bottomMargin = 22.dp.toPx()
+        val bottomMargin = 18.dp.toPx()
         val chartH = h - bottomMargin
         val count = sessions.size
-        val barWidth = (w / count.coerceAtLeast(1)) * 0.45f
+        val barWidth = (w / count.coerceAtLeast(1)) * 0.42f
 
         val targetY = chartH - (targetHours / maxHours) * chartH
         drawLine(
-            color = Color.White.copy(alpha = 0.25f),
+            color = Color.White.copy(alpha = 0.22f),
             start = Offset(0f, targetY),
             end = Offset(w, targetY),
-            strokeWidth = 2.dp.toPx(),
+            strokeWidth = 1.5.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
         )
 
@@ -1174,11 +735,11 @@ private fun Sleep7DaysChart(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceAround
     ) {
         sessions.forEach { s ->
             Text(
-                text = s.date.format(dayFormatter).replaceFirstChar { it.uppercase() },
+                text = s.date.format(dayFormatter).uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = WhoopColors.OnSurfaceTertiary
             )
