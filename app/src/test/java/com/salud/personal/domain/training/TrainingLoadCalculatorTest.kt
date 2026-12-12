@@ -3,6 +3,8 @@ package com.salud.personal.domain.training
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 class TrainingLoadCalculatorTest {
 
@@ -82,5 +84,62 @@ class TrainingLoadCalculatorTest {
             TrainingLoadCalculator.RelativeLoadStatus.EXTREME,
             TrainingLoadCalculator.evaluateRelativeWeeklyLoad(750.0, 450.0, 28).status
         )
+    }
+
+    @Test
+    fun evaluateWeeklyLoadFromSessions_handlesEmptyAndCalibratingHistory() {
+        val now = Instant.parse("2026-12-12T12:00:00Z")
+        val emptyResult = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(emptyList(), now)
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING, emptyResult.status)
+        assertEquals(0, emptyResult.historyDays)
+
+        val shortHistory = listOf(
+            now.minus(10, ChronoUnit.DAYS) to 200.0,
+            now.minus(2, ChronoUnit.DAYS) to 220.0
+        )
+        val calibrating = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(shortHistory, now)
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING, calibrating.status)
+        assertEquals(10, calibrating.historyDays)
+    }
+
+    @Test
+    fun evaluateWeeklyLoadFromSessions_classifiesRecoveryOptimalHighAndExtreme() {
+        val now = Instant.parse("2026-12-12T12:00:00Z")
+        val baselineWeeks = listOf(
+            now.minus(27, ChronoUnit.DAYS) to 200.0,
+            now.minus(20, ChronoUnit.DAYS) to 200.0,
+            now.minus(13, ChronoUnit.DAYS) to 200.0
+        )
+
+        val recovery = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+            baselineWeeks + (now.minus(1, ChronoUnit.DAYS) to 60.0),
+            now
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.RECOVERY, recovery.status)
+
+        val optimal = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+            baselineWeeks + (now.minus(1, ChronoUnit.DAYS) to 210.0),
+            now
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL, optimal.status)
+
+        val high = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+            baselineWeeks + (now.minus(1, ChronoUnit.DAYS) to 360.0),
+            now
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.HIGH, high.status)
+
+        val extreme = TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+            baselineWeeks + (now.minus(1, ChronoUnit.DAYS) to 550.0),
+            now
+        )
+        assertEquals(TrainingLoadCalculator.RelativeLoadStatus.EXTREME, extreme.status)
+    }
+
+    @Test
+    fun formatRelativeDeltaPercent_formatsSignedPercentage() {
+        assertEquals("-26% vs media", TrainingLoadCalculator.formatRelativeDeltaPercent(0.74))
+        assertEquals("+0% vs media", TrainingLoadCalculator.formatRelativeDeltaPercent(1.0))
+        assertEquals("+42% vs media", TrainingLoadCalculator.formatRelativeDeltaPercent(1.42))
     }
 }

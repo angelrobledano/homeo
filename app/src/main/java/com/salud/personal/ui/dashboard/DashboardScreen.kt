@@ -71,8 +71,11 @@ import com.salud.personal.domain.model.WatchBatteryStatus
 import com.salud.personal.domain.model.WeightMeasurement
 import com.salud.personal.domain.recovery.RecoveryCalculator
 import com.salud.personal.domain.sleep.SleepDebtCalculator
+import com.salud.personal.domain.strain.StrainTargetCalculator
+import com.salud.personal.domain.training.TrainingLoadCalculator
 import com.salud.personal.domain.vitals.NocturnalHeartRateAnalyzer
 import com.salud.personal.domain.vitals.VitalsBaselineCalculator
+import com.salud.personal.ui.components.ExerciseLoadBalanceCard
 import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.easyui.EasySpotlightCard
 import com.salud.personal.ui.easyui.tactilePress
@@ -235,6 +238,24 @@ fun HoyContent(
         } else 75
     }
 
+    val todayTrimp = remember(actualTodayWorkouts) {
+        actualTodayWorkouts.sumOf { it.trimp ?: 0.0 }
+    }
+    val currentDayStrain = remember(state.todayActivity?.steps, todayTrimp) {
+        StrainTargetCalculator.calculateDayStrain(state.todayActivity?.steps ?: 0, todayTrimp)
+    }
+    val strainTarget = remember(todayRecoveryScore) {
+        StrainTargetCalculator.calculateTarget(todayRecoveryScore)
+    }
+    val dailyStrainStatus = remember(currentDayStrain, strainTarget) {
+        StrainTargetCalculator.assessStatus(currentDayStrain, strainTarget)
+    }
+    val weeklyLoadAssessment = remember(todayWorkouts) {
+        TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+            todayWorkouts.map { it.startTime to (it.trimp ?: 0.0) }
+        )
+    }
+
     val vitalsResult = remember(allNightlyVitals, allCheckIns, allSleeps, allWeights, realNocturnalRhr, state.todaySleep, state.latestMeasurement) {
         val sleepHistory = allSleeps.filter { it.totalSleepMinutes >= 180 }.map { it.totalSleepMinutes / 60.0 } +
             allCheckIns.map { it.sleepHours }
@@ -334,6 +355,16 @@ fun HoyContent(
                 onOpenSleepDetail = onOpenSleepDetail,
                 onOpenTrends = onOpenTrends,
                 onOpenActivity = onOpenActivityDetail
+            )
+
+            // 3b. Balance compacto de carga (Hoy + Semana, visible a primera vista)
+            ExerciseLoadBalanceCard(
+                currentDayStrain = currentDayStrain,
+                dayTarget = strainTarget,
+                dayStatus = dailyStrainStatus,
+                isRestProtected = dayRestMode.isRestProtected,
+                weeklyAssessment = weeklyLoadAssessment,
+                onClick = onOpenWorkouts
             )
 
             // 4. Cuadrícula 2x2 limpia: Peso | Vitales | Check-in | Acostarse

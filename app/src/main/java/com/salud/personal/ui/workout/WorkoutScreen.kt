@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,8 +45,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.salud.personal.data.local.entity.WorkoutSessionEntity
 import com.salud.personal.data.local.entity.WorkoutType
+import com.salud.personal.domain.model.DayRestMode
 import com.salud.personal.domain.sleep.SleepDebtCalculator
+import com.salud.personal.domain.strain.StrainStatus
+import com.salud.personal.domain.strain.StrainTargetCalculator
+import com.salud.personal.domain.strain.StrainTargetRange
 import com.salud.personal.domain.training.TrainingLoadCalculator
+import com.salud.personal.ui.components.DailyLoadZoneBar
+import com.salud.personal.ui.components.LoadStatusPill
+import com.salud.personal.ui.components.WeeklyLoadZoneBar
+import com.salud.personal.ui.components.dailyLoadBadge
+import com.salud.personal.ui.components.weeklyLoadBadge
 import com.salud.personal.ui.easyui.CalmCard
 import com.salud.personal.ui.easyui.EasySpotlightCard
 import com.salud.personal.ui.easyui.tactilePress
@@ -86,6 +96,8 @@ fun WorkoutScreen(
     activeWorkout: ActiveWorkoutState = ActiveWorkoutState(),
     todaySteps: Int = 0,
     todayDistanceMeters: Int = 0,
+    todayRecoveryScore: Int = 75,
+    dayRestMode: DayRestMode = DayRestMode.NORMAL,
     onStartWorkout: (WorkoutType, String) -> Unit = { _, _ -> },
     onFinishWorkout: (Int, String?) -> Unit = { _, _ -> },
     onCancelWorkout: () -> Unit = {},
@@ -125,22 +137,26 @@ fun WorkoutScreen(
     val periodTrimp = remember(filteredWorkouts) { filteredWorkouts.sumOf { it.trimp ?: 0.0 } }
     val periodMinutes = remember(filteredWorkouts) { filteredWorkouts.sumOf { it.durationMinutes }.roundToInt() }
 
-    val relativeAssessment = remember(workouts, periodTrimp, timeFilter) {
+    val todayStart = remember {
+        LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
+    }
+    val todayTrimp = remember(workouts, todayStart) {
+        workouts.filter { it.startTime >= todayStart }.sumOf { it.trimp ?: 0.0 }
+    }
+    val currentDayStrain = remember(todaySteps, todayTrimp) {
+        StrainTargetCalculator.calculateDayStrain(todaySteps, todayTrimp)
+    }
+    val dayTarget = remember(todayRecoveryScore) {
+        StrainTargetCalculator.calculateTarget(todayRecoveryScore)
+    }
+    val dailyStatus = remember(currentDayStrain, dayTarget) {
+        StrainTargetCalculator.assessStatus(currentDayStrain, dayTarget)
+    }
+
+    val relativeAssessment = remember(workouts, timeFilter) {
         if (timeFilter == WorkoutTimeFilter.LAST_7_DAYS) {
-            val now = Instant.now()
-            val t28d = now.minus(28, ChronoUnit.DAYS)
-            val workouts28d = workouts.filter { it.startTime >= t28d }
-            val chronicSum28d = workouts28d.sumOf { it.trimp ?: 0.0 }
-            val earliest = workouts28d.minByOrNull { it.startTime }
-            val daysSpan = earliest?.let {
-                java.time.Duration.between(it.startTime, now).toDays().toInt().coerceIn(1, 28)
-            } ?: 0
-            val weeksAvailable = (daysSpan / 7.0).coerceIn(1.0, 4.0)
-            val chronicAvg = chronicSum28d / weeksAvailable
-            TrainingLoadCalculator.evaluateRelativeWeeklyLoad(
-                weeklyTrimp = periodTrimp,
-                chronicWeeklyAvg = chronicAvg,
-                historyDays = daysSpan
+            TrainingLoadCalculator.evaluateWeeklyLoadFromSessions(
+                workouts.map { it.startTime to (it.trimp ?: 0.0) }
             )
         } else null
     }
@@ -152,11 +168,15 @@ fun WorkoutScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Card Hoy: Pasos + 3 acciones compactas (o sesión en vivo)
+        // 1. Card Hoy: Pasos + carga diaria + 3 acciones compactas (o sesión en vivo)
         item {
             TodayActivityHeroCard(
                 todaySteps = todaySteps,
                 todayDistanceMeters = todayDistanceMeters,
+                currentDayStrain = currentDayStrain,
+                dayTarget = dayTarget,
+                dailyStatus = dailyStatus,
+                isRestProtected = dayRestMode.isRestProtected,
                 activeWorkout = activeWorkout,
                 onStartWorkout = onStartWorkout,
                 onFinishWorkout = onFinishWorkout,
@@ -229,24 +249,37 @@ fun WorkoutScreen(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Equilibrio", style = MaterialTheme.typography.labelSmall, color = WhoopColors.OnSurfaceTertiary)
-                            val (statusText, statusColor) = when (relativeAssessment?.status) {
-                                TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING, null -> "Calibrando" to WhoopColors.OnSurfaceSecondary
-                                TrainingLoadCalculator.RelativeLoadStatus.RECOVERY -> "Suave" to WhoopColors.Strain
-                                TrainingLoadCalculator.RelativeLoadStatus.OPTIMAL -> "Óptimo" to WhoopColors.RecoveryHigh
-                                TrainingLoadCalculator.RelativeLoadStatus.HIGH -> "Alto" to WhoopColors.Warning
-                                TrainingLoadCalculator.RelativeLoadStatus.EXTREME -> "Pico" to WhoopColors.Error
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = statusColor.copy(alpha = 0.14f)
+                            val (statusText, statusColor) = weeklyLoadBadge(relativeAssessment?.status)
+                            LoadStatusPill(label = statusText, accent = statusColor)
+                        }
+                    }
+
+                    if (timeFilter == WorkoutTimeFilter.LAST_7_DAYS && relativeAssessment != null) {
+                        val isCalibrated = relativeAssessment.status != TrainingLoadCalculator.RelativeLoadStatus.CALIBRATING
+                        HorizontalDivider(color = WhoopColors.Outline.copy(alpha = 0.45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = statusColor,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    text = "vs media 4 sem",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = WhoopColors.OnSurfaceTertiary
                                 )
+                                Text(
+                                    text = if (isCalibrated) {
+                                        TrainingLoadCalculator.formatRelativeDeltaPercent(relativeAssessment.ratio)
+                                    } else {
+                                        "${relativeAssessment.historyDays}/14d"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = WhoopColors.OnSurfaceSecondary
+                                )
+                            }
+                            if (isCalibrated) {
+                                WeeklyLoadZoneBar(ratio = relativeAssessment.ratio)
                             }
                         }
                     }
@@ -338,6 +371,10 @@ fun WorkoutScreen(
 private fun TodayActivityHeroCard(
     todaySteps: Int,
     todayDistanceMeters: Int,
+    currentDayStrain: Double,
+    dayTarget: StrainTargetRange,
+    dailyStatus: StrainStatus,
+    isRestProtected: Boolean,
     activeWorkout: ActiveWorkoutState,
     onStartWorkout: (WorkoutType, String) -> Unit,
     onFinishWorkout: (Int, String?) -> Unit,
@@ -396,6 +433,49 @@ private fun TodayActivityHeroCard(
                     color = WhoopColors.Strain,
                     trackColor = WhoopColors.StrainTrack
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val (dailyLabel, dailyColor) = dailyLoadBadge(dailyStatus, isRestProtected)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Carga hoy",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WhoopColors.OnSurfaceSecondary
+                            )
+                            LoadStatusPill(label = dailyLabel, accent = dailyColor)
+                        }
+                        Text(
+                            text = if (isRestProtected) {
+                                "Modo descanso"
+                            } else {
+                                String.format(
+                                    Locale.US,
+                                    "%.1f / %.0f–%.0f",
+                                    currentDayStrain,
+                                    dayTarget.minStrain,
+                                    dayTarget.maxStrain
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = WhoopColors.OnSurfaceSecondary
+                        )
+                    }
+                    if (!isRestProtected) {
+                        DailyLoadZoneBar(
+                            currentStrain = currentDayStrain,
+                            minTarget = dayTarget.minStrain,
+                            maxTarget = dayTarget.maxStrain
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

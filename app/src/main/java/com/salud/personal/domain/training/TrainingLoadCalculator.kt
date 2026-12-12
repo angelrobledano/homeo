@@ -1,6 +1,10 @@
 package com.salud.personal.domain.training
 
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /**
  * Calculadora de carga de entrenamiento Banister TRIMP (Training Impulse)
@@ -113,7 +117,8 @@ object TrainingLoadCalculator {
         val status: RelativeLoadStatus,
         val ratio: Double,
         val weeklyTrimp: Double,
-        val chronicWeeklyAvg: Double
+        val chronicWeeklyAvg: Double,
+        val historyDays: Int = 0
     )
 
     /**
@@ -130,7 +135,8 @@ object TrainingLoadCalculator {
                 status = RelativeLoadStatus.CALIBRATING,
                 ratio = 0.0,
                 weeklyTrimp = weeklyTrimp,
-                chronicWeeklyAvg = chronicWeeklyAvg
+                chronicWeeklyAvg = chronicWeeklyAvg,
+                historyDays = historyDays.coerceAtLeast(0)
             )
         }
         val rawRatio = weeklyTrimp / chronicWeeklyAvg
@@ -145,8 +151,47 @@ object TrainingLoadCalculator {
             status = status,
             ratio = ratio,
             weeklyTrimp = weeklyTrimp,
-            chronicWeeklyAvg = chronicWeeklyAvg
+            chronicWeeklyAvg = chronicWeeklyAvg,
+            historyDays = historyDays
         )
+    }
+
+    /**
+     * Evalúa la carga semanal relativa directamente desde todas las sesiones registradas
+     * (sin filtrar por categoría), comparando los últimos 7 días frente al promedio de 28 días.
+     */
+    fun evaluateWeeklyLoadFromSessions(
+        sessions: List<Pair<Instant, Double>>,
+        now: Instant = Instant.now()
+    ): RelativeLoadAssessment {
+        val cutoff7d = now.minus(7, ChronoUnit.DAYS)
+        val cutoff28d = now.minus(28, ChronoUnit.DAYS)
+        val in28d = sessions.filter { (startTime, _) -> startTime >= cutoff28d && !startTime.isAfter(now) }
+        val weeklyTrimp = in28d
+            .filter { (startTime, _) -> startTime >= cutoff7d }
+            .sumOf { (_, trimp) -> trimp.coerceAtLeast(0.0) }
+        val chronicSum28d = in28d.sumOf { (_, trimp) -> trimp.coerceAtLeast(0.0) }
+        val earliest = in28d.minByOrNull { (startTime, _) -> startTime }?.first
+        val daysSpan = earliest?.let {
+            Duration.between(it, now).toDays().toInt().coerceIn(1, 28)
+        } ?: 0
+        val weeksAvailable = (daysSpan / 7.0).coerceIn(1.0, 4.0)
+        val chronicAvg = chronicSum28d / weeksAvailable
+        return evaluateRelativeWeeklyLoad(
+            weeklyTrimp = weeklyTrimp,
+            chronicWeeklyAvg = chronicAvg,
+            historyDays = daysSpan
+        )
+    }
+
+    /**
+     * Formatea la desviación relativa respecto a la media de 4 semanas en texto claro
+     * (p. ej., "-26% vs media" o "+14% vs media").
+     */
+    fun formatRelativeDeltaPercent(ratio: Double): String {
+        val pct = ((ratio - 1.0) * 100.0).roundToInt()
+        val prefix = if (pct >= 0) "+" else ""
+        return "$prefix$pct% vs media"
     }
 
     /**

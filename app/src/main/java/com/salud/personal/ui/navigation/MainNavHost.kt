@@ -220,6 +220,9 @@ fun MainNavHost(
             val dashState by dashboardViewModel.uiState.collectAsState()
             val todaySteps = dashState.todayActivity?.steps ?: 0
             val todayDistanceMeters = dashState.todayActivity?.distanceMeters ?: 0
+            val coachSnap = coachViewModel?.snapshot?.collectAsState()?.value
+            val todayRecoveryScore = todayCheckIn?.calculatedRecoveryScore ?: coachSnap?.recoveryScore ?: 75
+            val dayRestMode = DayRestMode.fromStorageKey(todayCheckIn?.restMode)
             if (workoutViewModel != null) {
                 val workouts by workoutViewModel.workouts.collectAsState()
                 val activeWorkout by workoutViewModel.activeWorkout.collectAsState()
@@ -228,6 +231,8 @@ fun MainNavHost(
                     activeWorkout = activeWorkout,
                     todaySteps = todaySteps,
                     todayDistanceMeters = todayDistanceMeters,
+                    todayRecoveryScore = todayRecoveryScore,
+                    dayRestMode = dayRestMode,
                     onStartWorkout = { type, name -> workoutViewModel.startWorkout(type, name) },
                     onFinishWorkout = { rpe, notes -> workoutViewModel.finishWorkout(rpe, notes) },
                     onCancelWorkout = { workoutViewModel.cancelWorkout() },
@@ -241,6 +246,8 @@ fun MainNavHost(
                 WorkoutScreen(
                     todaySteps = todaySteps,
                     todayDistanceMeters = todayDistanceMeters,
+                    todayRecoveryScore = todayRecoveryScore,
+                    dayRestMode = dayRestMode,
                     onOpenGpsWalk = { navController.navigate("walk_tracking") },
                     onSyncHealthConnect = onSyncHealthConnect
                 )
